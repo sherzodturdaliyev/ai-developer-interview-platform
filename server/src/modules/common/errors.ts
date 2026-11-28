@@ -39,6 +39,10 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     res.status(400).json({ error: { code: "BAD_REQUEST", message: "JSON noto'g'ri" } });
     return;
   }
+  if (err && typeof err === "object" && (err as { type?: string }).type === "entity.too.large") {
+    res.status(413).json({ error: { code: "PAYLOAD_TOO_LARGE", message: "Yuborilgan ma'lumot hajmi juda katta" } });
+    return;
+  }
   // Never leak internals to clients.
   console.error("Unhandled error:", err);
   res.status(500).json({ error: { code: "INTERNAL", message: "Ichki server xatosi" } });

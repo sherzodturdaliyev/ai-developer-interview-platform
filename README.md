@@ -4,6 +4,21 @@ SaaS platform for IT companies: adaptive technical interviews with AI-assisted e
 
 Status: backend, Uzbek UI and Render deployment config are implemented. The service is deployed on Render (free plan) and the main flow was verified live with Gemini (`gemini-3.5-flash`) on 2026-11-28. See [TASKS.md](TASKS.md) for what is implemented and what is planned.
 
+## Voice, camera and proctoring (owner decision)
+
+The owner decided that interviews are spoken conversations with the AI, with the candidate in front of a camera. The scope is:
+
+- Voice conversation is required. The method is free to choose: Gemini text to speech (`GEMINI_TTS_MODEL`, default `gemini-3.1-flash-tts-preview`) speaks the question, Gemini speech to text (`GEMINI_MODEL`) transcribes the answer, and the browser speech APIs or typing are the fallback when Gemini fails. Gemini Live is intentionally not used: it needs ephemeral browser tokens and a streaming session per candidate, which adds complexity and uses up the free quota quickly. `GEMINI_API_KEY` is never sent to browsers.
+- The camera is mandatory and needs informed consent before the interview can start. Without consent `POST /interviews/:id/start` returns `CONSENT_REQUIRED`. The consent text and its SHA-256 hash are stored with the time, IP and user agent.
+- The video is recorded and stored for human review.
+- AI proctoring checks single camera frames for three facts only: another person in view, a phone in view, the candidate absent. Other events come from the browser: camera blocked, camera lost, tab hidden.
+
+Constraints that stay in force: AI output is advisory. Proctoring flags are evidence for human reviewers. They never change scores, the recommendation or the interview status, and never reject anyone automatically. There is no face recognition or identity matching and no emotion, personality, gaze, appearance or accent scoring. Only free services are used. Frames are analyzed and discarded. Only a small JPEG of a flagged frame is kept as evidence. If the AI is not configured or fails, the server says proctoring is unavailable (and records one `PROCTORING_UNAVAILABLE` note) and never invents results. Reports show the flags in a section labeled "AI belgilari, inson tekshiruvi kerak".
+
+Storage: Render free has an ephemeral file system and a 1 GB Postgres, so video chunks go to S3-compatible storage (for example Cloudflare R2 free tier) when `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` are all set (`S3_REGION`, `S3_FORCE_PATH_STYLE` optional). Otherwise chunks are stored in Postgres (`bytea`) with limits: `RECORDING_MAX_MB` (default 40 per interview), `RECORDING_VIDEO_BITRATE` (hint for the browser recorder, default 400000), `RECORDING_RETENTION_DAYS` (default 14). Expired recordings are purged at startup and every `RECORDING_PURGE_INTERVAL_MIN` minutes. `GET /recordings/config` shows the active backend and limits. Proctoring is tuned by `PROCTORING_MODEL` (defaults to `GEMINI_MODEL`), `PROCTORING_MAX_FRAMES` (default 60 per interview), `PROCTORING_MIN_INTERVAL_SEC` (default 15) and `PROCTORING_MIN_CONFIDENCE` (default 0.7). Frame counters live in server memory, so they restart with the process.
+
+Status: the backend is implemented and tested with mocked Gemini, PGlite and a fake S3 client. It has not been run against live Gemini, a real camera or a real S3 service. The browser side is a separate phase (see TASKS.md).
+
 ## Stack
 
 Node.js, Express, TypeScript, PostgreSQL, Prisma, Zod, Vitest. Frontend: React, Vite, TypeScript and Tailwind in `web/`, UI in Uzbek (Latin). The server serves the built `web/dist` with an SPA fallback, so one process serves both the API and the UI at `/`.
@@ -62,6 +77,8 @@ All routes are under `/api/v1`. Errors use `{ "error": { "code", "message" } }`.
 - `GET /companies/me`, `GET /memberships`, `PATCH|DELETE /memberships/:id` (admin), `GET /audit-logs`
 - `/vacancies`, `/interview-templates`: CRUD (HR and admin write, tech lead can read vacancies and edit templates)
 - `POST /interviews` (assign), `GET /interviews`, `GET /interviews/:id`, candidate only: `POST /interviews/:id/start`, `/questions/next`, `/answers`, `/complete`; `GET /interviews/:id/report`
+- Candidate only: `POST /interviews/:id/consent`, `POST /interviews/:id/recording/chunks?seq=` (raw `video/webm` body), `POST /interviews/:id/recording/finish`, `POST /interviews/:id/proctoring/frame?offsetSec=` (raw `image/jpeg`), `POST /interviews/:id/proctoring/events`, `POST /interviews/:id/voice/transcribe` (raw audio body), `POST /interviews/:id/voice/speak` (`{ interviewQuestionId }`, returns WAV)
+- `GET /recordings/config`; `GET /interviews/:id/recording` and `/recording/stream` (Range supported; the candidate or company staff); staff: `GET /interviews/:id/proctoring/events`, `GET /proctoring/events/:id/snapshot`, `PATCH /proctoring/events/:id` (`DISMISSED`, `CONFIRMED`, `OPEN`, audited)
 - `POST /interviews/:id/evaluations/retry`, `POST /evaluations/:id/retry` (staff)
 - `GET /reports`, `GET /reports/:id`, `GET /reports/:id/export` (PDF), `POST /reports/:id/review` (HR, tech lead)
 - `GET /notifications`, `POST /notifications/:id/read`, `POST /notifications/read-all`, `GET /analytics`

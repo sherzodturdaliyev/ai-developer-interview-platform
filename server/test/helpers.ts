@@ -50,3 +50,11 @@ export async function loginAs(request: ReturnType<typeof supertest>, email: stri
 }
 
 export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+/** Accepts the current consent text for an interview as the candidate. */
+export async function consentAs(request: ReturnType<typeof supertest>, interviewId: string, token: string) {
+  const cfg = await request.get("/api/v1/recordings/config").set(bearer(token)).expect(200);
+  await request.post(`/api/v1/interviews/${interviewId}/consent`).set(bearer(token)).send({ accepted: true, consentVersion: cfg.body.consentVersion }).expect((r) => {
+    if (r.status !== 200 && r.status !== 201) throw new Error(`consent failed: ${r.status}`);
+  });
+}

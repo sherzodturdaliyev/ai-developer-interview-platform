@@ -11,6 +11,7 @@ export interface PdfReportData {
   limitations: string[];
   provider: string | null;
   model: string | null;
+  proctoring?: { recordingAvailable: boolean; counts: Record<string, { total: number; open: number; confirmed: number; dismissed: number }> };
   reviews: { type: string; reviewerName: string; decision: string; conclusion: string }[];
 }
 
@@ -47,6 +48,14 @@ export function renderReportPdf(d: PdfReportData): Promise<Buffer> {
     doc.moveDown().fontSize(13).text("Cheklovlar");
     doc.fontSize(11);
     for (const l of d.limitations) doc.text(safe(`- ${l}`));
+    if (d.proctoring) {
+      doc.moveDown().fontSize(13).text("AI belgilari, inson tekshiruvi kerak");
+      doc.fontSize(11).text(`Video yozuv: ${d.proctoring.recordingAvailable ? "mavjud" : "mavjud emas"}.`);
+      const entries = Object.entries(d.proctoring.counts);
+      if (entries.length === 0) doc.text("AI belgilari qayd etilmagan.");
+      for (const [type, c] of entries) doc.text(safe(`- ${type}: ${c.total} (ochiq ${c.open}, tasdiqlangan ${c.confirmed}, rad etilgan ${c.dismissed})`));
+      doc.fontSize(9).fillColor("gray").text("Bu belgilar ball va tavsiyaga ta'sir qilmaydi. Ularni inson tekshiradi.").fillColor("black").fontSize(11);
+    }
     doc.moveDown().fontSize(13).text("Inson xulosasi");
     doc.fontSize(11);
     if (d.reviews.length === 0) doc.text("Hali inson tomonidan ko'rib chiqilmagan.");

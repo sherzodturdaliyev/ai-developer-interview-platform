@@ -8,6 +8,10 @@ export interface MockAI {
   /** Behaviour of evaluation calls, whichever provider (Gemini by default, DeepSeek optional) is configured. */
   evaluation: "ok" | "http500" | "malformed" | "requiresReview";
   gemini: "ok" | "http500";
+  /** Proctoring frame answer. "http500" and "malformed" simulate failures. */
+  frame: Record<string, unknown> | "http500" | "malformed";
+  transcript: string | "http500";
+  tts: "ok" | "http500";
   questionCounter: number;
 }
 
@@ -31,9 +35,29 @@ export function createMockAI(): MockAI {
     evaluation: "ok",
     gemini: "ok",
     questionCounter: 0,
+    frame: { person_count: { count: 1, confidence: 0.95 }, phone_visible: { value: false, confidence: 0.95 }, candidate_present: { value: true, confidence: 0.95 } },
+    transcript: "Bu mock transkripsiya.",
+    tts: "ok",
     fetch: async (url, init) => {
       const body = String(init.body ?? "");
       if (url.includes("generativelanguage.googleapis.com")) {
+        const wrap = (text: string) => json({ candidates: [{ content: { parts: [{ text }] } }] });
+        if (url.includes("tts")) {
+          m.calls.push({ provider: "gemini", kind: "other", url, body });
+          if (m.tts === "http500") return json({ error: "boom" }, 500);
+          const pcm = Buffer.alloc(480, 1).toString("base64");
+          return json({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/L16;codec=pcm;rate=24000", data: pcm } }] } }] });
+        }
+        if (body.includes('"image/jpeg"')) {
+          m.calls.push({ provider: "gemini", kind: "other", url, body });
+          if (m.frame === "http500") return json({ error: "boom" }, 500);
+          return wrap(m.frame === "malformed" ? "bu JSON emas" : JSON.stringify(m.frame));
+        }
+        if (body.includes("so'zma-so'z")) {
+          m.calls.push({ provider: "gemini", kind: "other", url, body });
+          if (m.transcript === "http500") return json({ error: "boom" }, 500);
+          return wrap(JSON.stringify({ transcript: m.transcript }));
+        }
         const isEval = body.includes("NOMZOD_JAVOBI");
         m.calls.push({ provider: "gemini", kind: isEval ? "evaluation" : "other", url, body });
         if (isEval) {

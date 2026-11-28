@@ -62,3 +62,15 @@ export interface NarrativeInput {
   overallScore: number | null;
   evaluationSummaries: { prompt: string; score: number | null; maxScore: number | null; reasoning: string | null }[];
 }
+
+const unit = z.number().min(0).max(1);
+
+/** Strict answer of the proctoring frame check. Nothing about identity, emotion, gaze or appearance. */
+export const frameAnalysisSchema = z.object({
+  person_count: z.object({ count: z.number().int().min(0).max(20), confidence: unit }),
+  phone_visible: z.object({ value: z.boolean(), confidence: unit }),
+  candidate_present: z.object({ value: z.boolean(), confidence: unit }),
+});
+export type FrameAnalysis = z.infer<typeof frameAnalysisSchema>;
+
+export const transcriptSchema = z.object({ transcript: z.string().max(20000) });

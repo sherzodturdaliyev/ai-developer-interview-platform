@@ -33,6 +33,24 @@ const schema = z.object({
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(25000),
   AI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
   AI_RETRY_DELAY_MS: z.coerce.number().int().min(0).default(500),
+  GEMINI_TTS_MODEL: z.string().default("gemini-3.1-flash-tts-preview"),
+  // Video recording. S3-compatible storage (for example Cloudflare R2) is used only when all four required S3_* values are set.
+  // Otherwise chunks are stored in Postgres with the limits below.
+  S3_ENDPOINT: optionalString,
+  S3_BUCKET: optionalString,
+  S3_ACCESS_KEY_ID: optionalString,
+  S3_SECRET_ACCESS_KEY: optionalString,
+  S3_REGION: z.string().default("auto"),
+  S3_FORCE_PATH_STYLE: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
+  RECORDING_MAX_MB: z.coerce.number().positive().default(40),
+  RECORDING_VIDEO_BITRATE: z.coerce.number().int().positive().default(400000),
+  RECORDING_RETENTION_DAYS: z.coerce.number().positive().default(14),
+  RECORDING_PURGE_INTERVAL_MIN: z.coerce.number().positive().default(60),
+  // AI proctoring (advisory flags for human review). Model defaults to GEMINI_MODEL.
+  PROCTORING_MODEL: optionalString,
+  PROCTORING_MAX_FRAMES: z.coerce.number().int().positive().default(60),
+  PROCTORING_MIN_INTERVAL_SEC: z.coerce.number().min(0).default(15),
+  PROCTORING_MIN_CONFIDENCE: z.coerce.number().min(0).max(1).default(0.7),
   DEEPGRAM_API_KEY: optionalString,
   ELEVENLABS_API_KEY: optionalString,
   // Comma-separated origins allowed for cross-origin API calls. Empty means same-origin only.
@@ -52,6 +70,10 @@ const schema = z.object({
 }).superRefine((env, ctx) => {
   if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
     ctx.addIssue({ code: "custom", path: ["JWT_REFRESH_SECRET"], message: "JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET" });
+  }
+  const s3 = [env.S3_ENDPOINT, env.S3_BUCKET, env.S3_ACCESS_KEY_ID, env.S3_SECRET_ACCESS_KEY];
+  if (s3.some(Boolean) && !s3.every(Boolean)) {
+    ctx.addIssue({ code: "custom", path: ["S3_ENDPOINT"], message: "S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must be set together" });
   }
   if (env.NODE_ENV === "production") {
     for (const key of ["JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET"] as const) {

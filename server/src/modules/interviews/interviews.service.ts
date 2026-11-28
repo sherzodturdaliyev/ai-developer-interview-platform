@@ -57,6 +57,8 @@ export async function assignInterview(
 
 export async function startInterview(db: Db, interview: Interview) {
   if (interview.status !== "ASSIGNED") throw conflict("Intervyu allaqachon boshlangan yoki yakunlangan");
+  const consent = await db.interviewConsent.findUnique({ where: { interviewId: interview.id }, select: { id: true } });
+  if (!consent) throw new AppError(403, "CONSENT_REQUIRED", "Intervyuni boshlashdan oldin kamera, mikrofon va video yozuvga rozilik berish kerak");
   return db.interview.update({ where: { id: interview.id }, data: { status: "IN_PROGRESS", startedAt: new Date() } });
 }
 

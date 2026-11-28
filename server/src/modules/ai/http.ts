@@ -77,3 +77,47 @@ export async function callJson<T>(
   }
   throw new AIError("UNAVAILABLE", opts.provider, lastError);
 }
+
+/**
+ * Like callJson but for responses that are not JSON text (for example synthesized audio).
+ * `parse` returns the result or undefined when the body has no usable output (retried).
+ */
+export async function callRaw<T>(
+  opts: CallOptions,
+  fetchImpl: FetchLike,
+  request: () => { url: string; init: RequestInit },
+  parse: (body: unknown) => T | undefined,
+): Promise<T> {
+  let lastError = "unknown";
+  let retryAfterMs: number | null = null;
+  for (let attempt = 0; attempt <= opts.maxRetries; attempt++) {
+    if (attempt > 0 && opts.retryDelayMs > 0) await sleep(retryAfterMs ?? opts.retryDelayMs * attempt);
+    retryAfterMs = null;
+    const { url, init } = request();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), opts.timeoutMs);
+    try {
+      const res = await fetchImpl(url, { ...init, signal: controller.signal });
+      if (!res.ok) {
+        lastError = `HTTP ${res.status}`;
+        if (res.status === 429 || res.status >= 500) {
+          retryAfterMs = parseRetryAfter(res.headers.get("retry-after"));
+          continue;
+        }
+        throw new AIError("UNAVAILABLE", opts.provider, lastError);
+      }
+      const out = parse(await res.json());
+      if (out === undefined) {
+        lastError = "empty provider output";
+        continue;
+      }
+      return out;
+    } catch (err) {
+      if (err instanceof AIError) throw err;
+      lastError = err instanceof Error ? `${err.name}: ${err.message}` : "request failed";
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new AIError("UNAVAILABLE", opts.provider, lastError);
+}

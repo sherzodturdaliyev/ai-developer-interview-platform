@@ -203,13 +203,16 @@ model Interview {
   createdAt         DateTime        @default(now())
   updatedAt         DateTime        @updatedAt
 
-  company   Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  candidate User                @relation("InterviewCandidate", fields: [candidateId], references: [id], onDelete: Cascade)
-  vacancy   Vacancy?            @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
-  template  InterviewTemplate?  @relation(fields: [templateId], references: [id], onDelete: SetNull)
-  sections  InterviewSection[]
-  questions InterviewQuestion[]
-  report    InterviewReport?
+  company          Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  candidate        User                @relation("InterviewCandidate", fields: [candidateId], references: [id], onDelete: Cascade)
+  vacancy          Vacancy?            @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
+  template         InterviewTemplate?  @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  sections         InterviewSection[]
+  questions        InterviewQuestion[]
+  report           InterviewReport?
+  consent          InterviewConsent?
+  recording        InterviewRecording?
+  proctoringEvents ProctoringEvent[]
 
   @@index([companyId])
   @@index([candidateId])
@@ -379,4 +382,97 @@ model AuditLog {
 
   @@index([companyId, createdAt])
   @@index([actorId])
+}
+
+// Candidate consent to camera, microphone, recording and AI proctoring. Required before an interview starts.
+model InterviewConsent {
+  id             String   @id @default(uuid())
+  interviewId    String   @unique
+  userId         String
+  consentVersion String
+  // SHA-256 of the exact consent text shown to the candidate.
+  textHash       String
+  acceptedAt     DateTime @default(now())
+  ip             String?
+  userAgent      String?
+
+  interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+}
+
+enum RecordingStatus {
+  RECORDING
+  FINISHED
+  PURGED
+}
+
+model InterviewRecording {
+  id          String          @id @default(uuid())
+  interviewId String          @unique
+  status      RecordingStatus @default(RECORDING)
+  mimeType    String
+  // "s3" (S3-compatible object storage) or "db" (Postgres bytea).
+  storageKind String
+  chunkCount  Int             @default(0)
+  sizeBytes   Int             @default(0)
+  durationSec Int?
+  startedAt   DateTime        @default(now())
+  finishedAt  DateTime?
+  expiresAt   DateTime
+
+  interview Interview        @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  chunks    RecordingChunk[]
+
+  @@index([expiresAt])
+}
+
+model RecordingChunk {
+  id          String   @id @default(uuid())
+  recordingId String
+  seq         Int
+  // Set when storageKind is "db", null when the chunk lives in object storage.
+  bytes       Bytes?
+  // Set when storageKind is "s3".
+  objectKey   String?
+  size        Int
+  createdAt   DateTime @default(now())
+
+  recording InterviewRecording @relation(fields: [recordingId], references: [id], onDelete: Cascade)
+
+  @@unique([recordingId, seq])
+}
+
+enum ProctoringEventType {
+  EXTRA_PERSON
+  PHONE_VISIBLE
+  CANDIDATE_ABSENT
+  CAMERA_BLOCKED
+  CAMERA_LOST
+  TAB_HIDDEN
+  PROCTORING_UNAVAILABLE
+}
+
+enum ProctoringReviewState {
+  OPEN
+  DISMISSED
+  CONFIRMED
+}
+
+// Evidence for human reviewers. Never changes scores or interview status.
+model ProctoringEvent {
+  id           String                @id @default(uuid())
+  interviewId  String
+  type         ProctoringEventType
+  offsetSec    Int                   @default(0)
+  confidence   Float?
+  note         String?
+  // Small JPEG of a flagged frame only. All other frames are discarded.
+  snapshot     Bytes?
+  reviewState  ProctoringReviewState @default(OPEN)
+  reviewedById String?
+  reviewedAt   DateTime?
+  createdAt    DateTime              @default(now())
+
+  interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+
+  @@index([interviewId])
 }

@@ -4,6 +4,7 @@ import { createApp } from "../src/app.js";
 import { createDb } from "../src/modules/common/db.js";
 import supertest from "supertest";
 import { bearer, loginAs, makeUser, resetDb, testEnv } from "./helpers.js";
+import { consentAs } from "./helpers.js";
 import { createMockAI, type MockAI } from "./ai-mock.js";
 
 // GEMINI_API_KEY is the only key required. DeepSeek is optional and not configured here.
@@ -46,6 +47,12 @@ beforeEach(async () => {
 });
 afterAll(() => db.$disconnect());
 
+/** Gives consent (required) and starts the interview. */
+async function startAs(request: typeof withKeys.request, id: string, token: string) {
+  await consentAs(request, id, token);
+  await request.post(`/api/v1/interviews/${id}/start`).set(bearer(token)).expect(200);
+}
+
 async function createTemplate(request = withKeys.request, email = "hr-a@x.com", maxQuestions = 2) {
   const hr = await tok(request, email);
   const vac = await request.post("/api/v1/vacancies").set(bearer(hr)).send({ title: "Backend dev", level: "MIDDLE", requiredTechnologies: ["Node.js", "PostgreSQL"] }).expect(201);
@@ -86,7 +93,7 @@ describe("full interview workflow (mocked AI)", () => {
 
     // Question before start is refused.
     await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(409);
-    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    await startAs(request, id, cand);
 
     const q1 = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
     expect(q1.body.done).toBe(false);
@@ -174,7 +181,7 @@ describe("full interview workflow (mocked AI)", () => {
     const { hr } = await createTemplate(request, "hr-a@x.com", 3);
     const id = await assign(request, hr);
     const cand = await tok(request, "cand-a@x.com");
-    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    await startAs(request, id, cand);
     const answer = async () => {
       const q = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
       await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(cand)).send({ interviewQuestionId: q.body.question.id, content: "javob" }).expect(201);
@@ -193,7 +200,7 @@ describe("full interview workflow (mocked AI)", () => {
     const { hr } = await createTemplate();
     const id = await assign(request, hr);
     const cand = await tok(request, "cand-a@x.com");
-    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    await startAs(request, id, cand);
     await db.interview.update({ where: { id }, data: { startedAt: new Date(Date.now() - 31 * 60_000) } });
     const res = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
     expect(res.body).toEqual({ done: true, reason: "time" });
@@ -206,7 +213,7 @@ describe("AI failures never fabricate results", () => {
     const { hr } = await createTemplate(request);
     const id = await assign(request, hr);
     const cand = await tok(request, "cand-a@x.com");
-    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    await startAs(request, id, cand);
     const res = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(503);
     expect(res.body.error.code).toBe("AI_NOT_CONFIGURED");
     expect(res.body.error.message).toMatch(/AI kaliti sozlanmagan/);
@@ -237,7 +244,7 @@ describe("AI failures never fabricate results", () => {
     const { hr } = await createTemplate();
     const id = await assign(request, hr);
     const cand = await tok(request, "cand-a@x.com");
-    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    await startAs(request, id, cand);
     const q1 = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
     mock.evaluation = "http500";
     const a1 = await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(cand)).send({ interviewQuestionId: q1.body.question.id, content: "javob 1" }).expect(201);
@@ -270,7 +277,7 @@ describe("AI failures never fabricate results", () => {
     const { hr } = await createTemplate();
     const id = await assign(request, hr);
     const cand = await tok(request, "cand-a@x.com");
-    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    await startAs(request, id, cand);
     const q = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
     mock.evaluation = "requiresReview";
     const a = await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(cand)).send({ interviewQuestionId: q.body.question.id, content: "javob" }).expect(201);
@@ -285,7 +292,7 @@ describe("AI failures never fabricate results", () => {
     const { hr } = await createTemplate();
     const id = await assign(request, hr);
     const cand = await tok(request, "cand-a@x.com");
-    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    await startAs(request, id, cand);
     mock.gemini = "http500";
     const res = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(502);
     expect(res.body.error.code).toBe("AI_UNAVAILABLE");
@@ -300,7 +307,7 @@ describe("tenant and candidate isolation", () => {
     const { hr, vacancyId } = await createTemplate();
     const id = await assign(request, hr);
     const candToken = await tok(request, "cand-a@x.com");
-    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(candToken)).expect(200);
+    await startAs(request, id, candToken);
     const q = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(candToken)).expect(200);
     await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(candToken)).send({ interviewQuestionId: q.body.question.id, content: "javob" }).expect(201);
     await request.post(`/api/v1/interviews/${id}/complete`).set(bearer(candToken)).expect(200);
@@ -375,7 +382,7 @@ describe("evaluation provider selection", () => {
     const { hr } = await createTemplate();
     const id = await assign(request, hr);
     const cand = await tok(request, "cand-a@x.com");
-    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    await startAs(request, id, cand);
     const q = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
     const a = await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(cand)).send({ interviewQuestionId: q.body.question.id, content: "javob" }).expect(201);
     expect(a.body.evaluationStatus).toBe("COMPLETED");
@@ -391,7 +398,7 @@ describe("evaluation provider selection", () => {
     const { hr } = await createTemplate();
     const id = await assign(withKeys.request, hr);
     const cand = await tok(request, "cand-a@x.com");
-    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    await startAs(request, id, cand);
     const q = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
     await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(cand)).send({ interviewQuestionId: q.body.question.id, content: "javob" }).expect(201);
     const ev = await db.evaluation.findFirstOrThrow();
@@ -405,7 +412,7 @@ describe("evaluation provider selection", () => {
     const { hr } = await createTemplate();
     const id = await assign(withKeys.request, hr);
     const cand = await tok(request, "cand-a@x.com");
-    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    await startAs(request, id, cand);
     const q = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
     const a = await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(cand)).send({ interviewQuestionId: q.body.question.id, content: "javob" }).expect(201);
     expect(a.body.evaluationStatus).toBe("PENDING");
@@ -418,7 +425,7 @@ describe("review fixes", () => {
     const { hr } = await createTemplate();
     const id = await assign(request, hr);
     const cand = await tok(request, "cand-a@x.com");
-    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    await startAs(request, id, cand);
     const q = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
     return { request, hr, id, cand, qid: q.body.question.id as string };
   }

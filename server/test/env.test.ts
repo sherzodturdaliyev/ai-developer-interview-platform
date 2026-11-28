@@ -20,6 +20,15 @@ describe("env validation", () => {
     expect(env.AI_EVALUATION_PROVIDER).toBe("gemini");
   });
 
+  it("applies recording defaults and rejects partial S3 settings", () => {
+    const env = parseEnv(valid);
+    expect(env.RECORDING_MAX_MB).toBe(40);
+    expect(env.RECORDING_RETENTION_DAYS).toBe(14);
+    expect(env.GEMINI_TTS_MODEL).toBe("gemini-3.1-flash-tts-preview");
+    expect(() => parseEnv({ ...valid, S3_BUCKET: "b" })).toThrow(EnvValidationError);
+    expect(parseEnv({ ...valid, S3_ENDPOINT: "https://x", S3_BUCKET: "b", S3_ACCESS_KEY_ID: "k", S3_SECRET_ACCESS_KEY: "s" }).S3_BUCKET).toBe("b");
+  });
+
   it("treats empty optional keys as undefined", () => {
     expect(parseEnv({ ...valid, GEMINI_API_KEY: "" }).GEMINI_API_KEY).toBeUndefined();
   });

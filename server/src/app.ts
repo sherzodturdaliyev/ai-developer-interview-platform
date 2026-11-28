@@ -22,6 +22,11 @@ import { reportsRoutes } from "./modules/reports/reports.routes.js";
 import { reviewsRoutes } from "./modules/reviews/reviews.routes.js";
 import { notificationsRoutes } from "./modules/notifications/notifications.routes.js";
 import { analyticsRoutes } from "./modules/analytics/analytics.routes.js";
+import { recordingsRoutes } from "./modules/recordings/recordings.routes.js";
+import { createChunkStorage, type ChunkStorage } from "./modules/recordings/storage.js";
+import { proctoringRoutes } from "./modules/proctoring/proctoring.routes.js";
+import { ProctoringService } from "./modules/proctoring/proctoring.service.js";
+import { voiceRoutes } from "./modules/voice/voice.routes.js";
 import { AIProviderManager } from "./modules/ai/providers.js";
 import type { FetchLike } from "./modules/ai/http.js";
 
@@ -32,6 +37,8 @@ export interface AppOptions {
   webDist?: string;
   /** Overrides the HTTP client used for AI providers (tests use a mock). */
   fetchImpl?: FetchLike;
+  /** Overrides the video chunk storage (tests inject a fake S3). Defaults to S3 or Postgres from env. */
+  chunkStorage?: ChunkStorage;
 }
 
 /** Allows cross-origin calls only from listed origins. The UI is served from the same origin, so the list is normally empty. */
@@ -54,7 +61,7 @@ export function corsAllowlist(allowed: string[]): express.RequestHandler {
 
 const limiterMessage = { error: { code: "RATE_LIMITED", message: "Juda ko'p so'rov. Keyinroq urinib ko'ring." } };
 
-export function createApp({ env, db, webDist, fetchImpl }: AppOptions): Express {
+export function createApp({ env, db, webDist, fetchImpl, chunkStorage }: AppOptions): Express {
   const app = express();
   // Render terminates TLS in front of the service.
   app.set("trust proxy", 1);
@@ -87,6 +94,10 @@ export function createApp({ env, db, webDist, fetchImpl }: AppOptions): Express 
   api.use("/vacancies", vacanciesRoutes(db, mw));
   api.use("/interview-templates", templatesRoutes(db, mw));
   api.use("/interviews", interviewsRoutes(db, mw, ai));
+  const storage = chunkStorage ?? createChunkStorage(env);
+  api.use("/", recordingsRoutes(db, mw, env, storage));
+  api.use("/", proctoringRoutes(db, mw, new ProctoringService(db, env, ai)));
+  api.use("/", voiceRoutes(db, mw, ai));
   api.use("/", evaluationsRoutes(db, mw, ai));
   api.use("/reports", reviewsRoutes(db, mw));
   api.use("/reports", reportsRoutes(db, mw));
