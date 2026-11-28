@@ -41,25 +41,29 @@ npm run dev                 # API on PORT (default 3000)
 
 ## Environment
 
-See `.env.example`. Required: `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (at least 32 characters each). The server validates the environment at startup and prints every problem. AI keys (`GEMINI_API_KEY`, `DEEPSEEK_API_KEY`) are optional for now because AI features are not implemented yet. Never commit real secrets.
+See `.env.example`. Required: `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (at least 32 characters each). The server validates the environment at startup and prints every problem. AI keys (`GEMINI_API_KEY`, `DEEPSEEK_API_KEY`) are optional at startup. Without them, AI endpoints return a clear `AI_NOT_CONFIGURED` error and no AI output is invented. `AI_TIMEOUT_MS`, `AI_MAX_RETRIES`, `AI_RETRY_DELAY_MS` tune provider calls. Never commit real secrets.
 
 ## Tests
 
-`npm test` needs a PostgreSQL server. Either:
+`npm test` needs no installed database by default. It starts PGlite (PostgreSQL compiled to WebAssembly, served over a local socket on port 5435), applies `prisma/migrations` with `prisma migrate deploy` and runs the tests. This works as root. To use a real server instead, set `TEST_DATABASE_URL`, for example `postgresql://postgres:postgres@localhost:5433/interview_test?schema=public`. The database name must end in `_test`. It is dropped and recreated on every run.
 
-- run as a non-root user and it starts a throwaway embedded PostgreSQL on port 5434, or
-- set `TEST_DATABASE_URL` to a server, for example `postgresql://postgres:postgres@localhost:5433/interview_test?schema=public`. The database name must end in `_test`. It is dropped and recreated on every run.
+Tests named `*.mocked.test.ts` replace the Gemini and DeepSeek HTTP calls with a mock (`server/test/ai-mock.ts`). `*.live.test.ts` call the real providers and are skipped unless `GEMINI_API_KEY` / `DEEPSEEK_API_KEY` are set. No live AI run has been performed so far.
 
-No test calls a live AI provider.
-
-## API (so far)
+## API
 
 All routes are under `/api/v1`. Errors use `{ "error": { "code", "message" } }`.
 
 - `GET /health` returns `{ status, db }` after a database check.
 - `POST /auth/register` (candidate only), `/auth/login`, `/auth/refresh`, `/auth/logout`, `GET /auth/me`
 - `GET /users`, `GET /users/:id`, `POST /users` (admin), `PATCH /users/:id/role` (admin)
-- `GET /companies/me`, `GET /memberships`, `GET /audit-logs`
+- `GET /companies/me`, `GET /memberships`, `PATCH|DELETE /memberships/:id` (admin), `GET /audit-logs`
+- `/vacancies`, `/interview-templates`: CRUD (HR and admin write, tech lead can read vacancies and edit templates)
+- `POST /interviews` (assign), `GET /interviews`, `GET /interviews/:id`, candidate only: `POST /interviews/:id/start`, `/questions/next`, `/answers`, `/complete`; `GET /interviews/:id/report`
+- `POST /interviews/:id/evaluations/retry`, `POST /evaluations/:id/retry` (staff)
+- `GET /reports`, `GET /reports/:id`, `GET /reports/:id/export` (PDF), `POST /reports/:id/review` (HR, tech lead)
+- `GET /notifications`, `POST /notifications/:id/read`, `POST /notifications/read-all`, `GET /analytics`
+
+Gemini generates questions and the report narrative. DeepSeek evaluates answers. Answers are stored before any AI call. If evaluation fails or a key is missing the evaluation stays `PENDING` or `FAILED` with no score, and staff can retry. `POST /interviews/:id/questions/next?source=bank` uses the fixed fallback bank, and the question is marked `source: "BANK"` (not AI). Candidate code is never executed. A candidate sees their own report only after both HR and tech lead have reviewed it.
 
 Roles: `CANDIDATE`, `HR_MANAGER`, `TECH_LEAD`, `ADMIN`. All data is scoped to the caller's company. Auth responses carry a short-lived access token and a refresh token. Logout invalidates every refresh token of that user.
 
@@ -69,4 +73,4 @@ Roles: `CANDIDATE`, `HR_MANAGER`, `TECH_LEAD`, `ADMIN`. All data is scoped to th
 
 ## Database
 
-Schema in `prisma/schema.prisma`, migrations in `prisma/migrations`. It already covers all planned entities (vacancies, interviews, questions, answers, evaluations, reports, human reviews, notifications, audit log). Only auth, users, companies and audit have API routes so far.
+Schema in `prisma/schema.prisma`, migrations in `prisma/migrations`. It already covers all planned entities (vacancies, interviews, questions, answers, evaluations, reports, human reviews, notifications, audit log). The frontend is not built yet.

@@ -1,0 +1,65 @@
+import type { ZodType, ZodTypeDef } from "zod";
+import { AIError } from "./errors.js";
+
+export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+export interface CallOptions {
+  provider: string;
+  timeoutMs: number;
+  maxRetries: number;
+  retryDelayMs: number;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function extractJson(text: string): unknown {
+  const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+  return JSON.parse(trimmed);
+}
+
+/**
+ * Calls a provider, parses its text output as JSON and validates it with Zod.
+ * Network errors, timeouts, 429/5xx and malformed output are retried a bounded number of times.
+ * 4xx errors (other than 429) are not retried. Failure never yields a made-up result.
+ */
+export async function callJson<T>(
+  opts: CallOptions,
+  fetchImpl: FetchLike,
+  request: () => { url: string; init: RequestInit },
+  readText: (body: unknown) => string | undefined,
+  schema: ZodType<T, ZodTypeDef, unknown>,
+): Promise<T> {
+  let lastError = "unknown";
+  for (let attempt = 0; attempt <= opts.maxRetries; attempt++) {
+    if (attempt > 0 && opts.retryDelayMs > 0) await sleep(opts.retryDelayMs * attempt);
+    const { url, init } = request();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), opts.timeoutMs);
+    try {
+      const res = await fetchImpl(url, { ...init, signal: controller.signal });
+      if (!res.ok) {
+        lastError = `HTTP ${res.status}`;
+        if (res.status === 429 || res.status >= 500) continue;
+        throw new AIError("UNAVAILABLE", opts.provider, lastError);
+      }
+      const body: unknown = await res.json();
+      const text = readText(body);
+      if (!text) {
+        lastError = "empty provider output";
+        continue;
+      }
+      const parsed = schema.safeParse(extractJson(text));
+      if (!parsed.success) {
+        lastError = `invalid output: ${parsed.error.issues.map((i) => `${i.path.join(".")} ${i.message}`).join("; ")}`;
+        continue;
+      }
+      return parsed.data;
+    } catch (err) {
+      if (err instanceof AIError) throw err;
+      lastError = err instanceof Error ? `${err.name}: ${err.message}` : "request failed";
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new AIError("UNAVAILABLE", opts.provider, lastError);
+}

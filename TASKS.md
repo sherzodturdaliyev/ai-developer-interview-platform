@@ -7,7 +7,8 @@ Statuses: Planned, In progress, Implemented, Verified. "Verified" requires passi
 | Foundation | npm workspaces monorepo, TypeScript, Vitest | Verified | `npm run typecheck`, `npm test`, `npm run build` |
 | Foundation | Env validation with Zod | Verified | `server/test/env.test.ts` |
 | Foundation | Prisma schema for all entities and initial migration | Verified | Migration applied on a fresh database by test global setup |
-| Foundation | Local embedded PostgreSQL script | Implemented | `scripts/dev-db.mjs`, run manually |
+| Foundation | Local embedded PostgreSQL script | Implemented | `scripts/dev-db.mjs`, run manually (not as root) |
+| Foundation | Tests on PGlite (WebAssembly Postgres) with `prisma migrate deploy` | Verified | `server/test/global-setup.ts` |
 | Auth | Register (candidate), login, refresh, logout, me, bcrypt, JWT | Verified | `server/test/auth.test.ts` |
 | Auth | RBAC for four roles | Verified | `server/test/rbac.test.ts` |
 | Auth | Company scoping on users, memberships, audit logs | Verified | `server/test/rbac.test.ts` |
@@ -15,10 +16,10 @@ Statuses: Planned, In progress, Implemented, Verified. "Verified" requires passi
 | Platform | `/api/v1/health` with DB check | Verified | `server/test/auth.test.ts` |
 | Platform | Idempotent seed with fallback question bank | Verified | `server/test/seed.test.ts` |
 | Audit | Audit log writes and listing | Verified | `server/test/auth.test.ts`, `server/test/rbac.test.ts` |
-| HR | Vacancies, interview templates | Planned | |
-| Interview | Text and code interview flow, adaptive difficulty | Planned | |
-| AI | Gemini interviewer, DeepSeek evaluator behind AIProviderManager | Planned | No keys available, only mocked tests will be possible |
-| Reports | Report, human review, PDF export, notifications | Planned | |
+| HR | Vacancies, interview templates | Verified | `server/test/interview-flow.mocked.test.ts` |
+| Interview | Text and code interview flow, adaptive difficulty, evaluation retry | Verified | Mocked AI: `server/test/interview-flow.mocked.test.ts` |
+| AI | Gemini interviewer, DeepSeek evaluator behind AIProviderManager | Implemented | Verified with mocked HTTP only. Live tests in `server/test/ai-providers.live.test.ts` skip without keys and have not been run |
+| Reports | Report, human review, PDF export, notifications, analytics, membership roles | Verified | `server/test/interview-flow.mocked.test.ts` |
 | Frontend | React + Vite Uzbek UI | Planned | |
 | Deploy | Render config (`render.yaml`) | Planned | |
 | Voice, camera | Gemini Live, Deepgram, ElevenLabs, camera | Planned | Later phase, not available |

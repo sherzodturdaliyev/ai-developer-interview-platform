@@ -14,17 +14,29 @@ import { authRoutes } from "./modules/auth/auth.routes.js";
 import { usersRoutes } from "./modules/users/users.routes.js";
 import { companiesRoutes, membershipsRoutes } from "./modules/companies/companies.routes.js";
 import { auditRoutes } from "./modules/audit/audit.routes.js";
+import { vacanciesRoutes } from "./modules/vacancies/vacancies.routes.js";
+import { templatesRoutes } from "./modules/vacancies/templates.routes.js";
+import { interviewsRoutes } from "./modules/interviews/interviews.routes.js";
+import { evaluationsRoutes } from "./modules/evaluations/evaluations.routes.js";
+import { reportsRoutes } from "./modules/reports/reports.routes.js";
+import { reviewsRoutes } from "./modules/reviews/reviews.routes.js";
+import { notificationsRoutes } from "./modules/notifications/notifications.routes.js";
+import { analyticsRoutes } from "./modules/analytics/analytics.routes.js";
+import { AIProviderManager } from "./modules/ai/providers.js";
+import type { FetchLike } from "./modules/ai/http.js";
 
 export interface AppOptions {
   env: Env;
   db: Db;
   /** Directory with the built frontend. Served when it exists. */
   webDist?: string;
+  /** Overrides the HTTP client used for AI providers (tests use a mock). */
+  fetchImpl?: FetchLike;
 }
 
 const limiterMessage = { error: { code: "RATE_LIMITED", message: "Juda ko'p so'rov. Keyinroq urinib ko'ring." } };
 
-export function createApp({ env, db, webDist }: AppOptions): Express {
+export function createApp({ env, db, webDist, fetchImpl }: AppOptions): Express {
   const app = express();
   // Render terminates TLS in front of the service.
   app.set("trust proxy", 1);
@@ -52,6 +64,15 @@ export function createApp({ env, db, webDist }: AppOptions): Express {
   api.use("/companies", companiesRoutes(db, mw));
   api.use("/memberships", membershipsRoutes(db, mw));
   api.use("/audit-logs", auditRoutes(db, mw));
+  const ai = new AIProviderManager(env, fetchImpl);
+  api.use("/vacancies", vacanciesRoutes(db, mw));
+  api.use("/interview-templates", templatesRoutes(db, mw));
+  api.use("/interviews", interviewsRoutes(db, mw, ai));
+  api.use("/", evaluationsRoutes(db, mw, ai));
+  api.use("/reports", reviewsRoutes(db, mw));
+  api.use("/reports", reportsRoutes(db, mw));
+  api.use("/notifications", notificationsRoutes(db, mw));
+  api.use("/analytics", analyticsRoutes(db, mw));
   api.use(notFoundHandler);
   app.use("/api/v1", api);
 

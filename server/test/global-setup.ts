@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
@@ -13,17 +14,25 @@ let stop: (() => Promise<void>) | undefined;
 export default async function setup() {
   let url = process.env.TEST_DATABASE_URL;
   if (!url) {
-    const { default: EmbeddedPostgres } = await import("embedded-postgres");
-    const dir = mkdtempSync(path.join(tmpdir(), "interview-pg-"));
-    const port = 5434;
-    const embedded = new EmbeddedPostgres({ databaseDir: dir, user: "postgres", password: "postgres", port, persistent: false, onLog: () => {}, onError: () => {} });
-    await embedded.initialise();
-    await embedded.start();
+    // Default: PGlite (PostgreSQL compiled to WebAssembly). Works as root, needs no separate user or daemon.
+    const { PGlite } = await import("@electric-sql/pglite");
+    const { PGLiteSocketServer } = await import("@electric-sql/pglite-socket");
+    const pglite = await PGlite.create();
+    const port = 5435;
+    const server = new PGLiteSocketServer({ db: pglite, port, host: "127.0.0.1", maxConnections: 20 });
+    await server.start();
     stop = async () => {
-      await embedded.stop();
-      rmSync(dir, { recursive: true, force: true });
+      await server.stop();
+      await pglite.close();
     };
-    url = `postgresql://postgres:postgres@localhost:${port}/interview_test?schema=public`;
+    url = `postgresql://postgres:postgres@127.0.0.1:${port}/postgres?schema=public&connection_limit=1&pgbouncer=true`;
+    // pgbouncer=true avoids prepared statements, which PGlite's single-session socket handles poorly.
+    // Async on purpose: the in-process socket server must keep serving while prisma connects.
+    await execFileAsync("npx", ["prisma", "migrate", "deploy"], { cwd: root, env: { ...process.env, DATABASE_URL: url.replace("&pgbouncer=true", "") } });
+    process.env.TEST_DATABASE_URL = url;
+    return async () => {
+      await stop?.();
+    };
   }
 
   const parsed = new URL(url);
