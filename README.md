@@ -8,7 +8,7 @@ Status: backend, Uzbek UI (including the camera, recording and voice room) and R
 
 The owner decided that interviews are spoken conversations with the AI, with the candidate in front of a camera. The scope is:
 
-- Voice conversation is required. The method is free to choose: Gemini text to speech (`GEMINI_TTS_MODEL`, default `gemini-3.1-flash-tts-preview`) speaks the question, Gemini speech to text (`GEMINI_MODEL`) transcribes the answer, and the browser speech APIs or typing are the fallback when Gemini fails. Gemini Live is intentionally not used: it needs ephemeral browser tokens and a streaming session per candidate, which adds complexity and uses up the free quota quickly. `GEMINI_API_KEY` is never sent to browsers.
+- Voice conversation is required. The method is free to choose: Gemini text to speech (`GEMINI_TTS_MODEL`, default `gemini-3.8-flash-tts`) speaks the question, Gemini speech to text (`GEMINI_MODEL`) transcribes the answer, and the browser speech APIs or typing are the fallback when Gemini fails. Gemini Live is intentionally not used: it needs ephemeral browser tokens and a streaming session per candidate, which adds complexity and uses up the free quota quickly. `GEMINI_API_KEY` is never sent to browsers.
 - The camera is mandatory and needs informed consent before the interview can start. Without consent `POST /interviews/:id/start` returns `CONSENT_REQUIRED`. The consent text and its SHA-256 hash are stored with the time, IP and user agent.
 - The video is recorded and stored for human review.
 - AI proctoring checks single camera frames for three facts only: another person in view, a phone in view, the candidate absent. Other events come from the browser: camera blocked, camera lost, tab hidden.
@@ -32,7 +32,9 @@ Set these environment variables on the Render service. Nothing is required excep
 | Variable | Purpose |
 | --- | --- |
 | `GEMINI_API_KEY` | Existing key, used for questions, evaluation, speech to text, text to speech and proctoring |
-| `GEMINI_TTS_MODEL` | Optional, default `gemini-3.1-flash-tts-preview` |
+| `GEMINI_TTS_MODEL` | Optional, default `gemini-3.8-flash-tts` (Interactions API). Older preview TTS models use `generateContent` with `speechConfig` |
+| `GEMINI_TTS_FALLBACK_MODELS` | Optional, comma separated, default `gemini-3.8-flash-lite-tts,gemini-2.5-flash-preview-tts` |
+| `GEMINI_FALLBACK_MODELS` | Optional, comma separated, default `gemini-flash-latest,gemini-3.1-flash-lite`. Empty disables fallback |
 | `PROCTORING_MODEL` | Optional vision model, defaults to `GEMINI_MODEL` |
 | `PROCTORING_MAX_FRAMES` | Frames analyzed per interview (default 60), protects the free Gemini quota |
 | `RECORDING_MAX_MB` | Max recording size per interview (default 40) |
@@ -154,3 +156,13 @@ Model notes: Google returned 404 for `gemini-2.5-flash` ("no longer available to
 ## Database
 
 Schema in `prisma/schema.prisma`, migrations in `prisma/migrations`. It already covers all planned entities (vacancies, interviews, questions, answers, evaluations, reports, human reviews, notifications, audit log).
+
+## AI diagnostics and model fallback
+
+Every failed Gemini or DeepSeek attempt is written to the server log as one JSON line on stderr: `{"level":"warn","event":"ai_call_failed","provider","operation","model","httpStatus","errorStatus","message","attempt","latencyMs"}`. `errorStatus` is Google's error status (for example `RESOURCE_EXHAUSTED`, `NOT_FOUND`, `UNAVAILABLE`, `INVALID_ARGUMENT`) and `message` is Google's message cut to 200 characters with anything that looks like an API key removed. The API key, request bodies, prompts, candidate answers, audio and images are never logged. Search Render logs for `ai_call_failed`.
+
+Model fallback: text, evaluation, report, vision and transcription calls try `GEMINI_MODEL` (vision: `PROCTORING_MODEL`), then each model in `GEMINI_FALLBACK_MODELS`. TTS tries `GEMINI_TTS_MODEL`, then `GEMINI_TTS_FALLBACK_MODELS`. The next model is tried only after a 404, 429, 5xx, network error or timeout (after the usual bounded retries; with fallback models configured, a timeout is not retried on the same model). A 400, 401 or 403, or invalid output, is not retried on another model. The stored `model` of an evaluation or report is the model that actually answered. When all models fail the API still returns `AI_UNAVAILABLE` and nothing is invented. Worst case latency is about `AI_TIMEOUT_MS` times the number of models, so keep `AI_TIMEOUT_MS` below the platform request limit divided by that.
+
+Live check: `GEMINI_API_KEY=... npm run ai:check` (or with `.env`) makes one minimal call per configured model for text JSON, vision (1x1 PNG), transcription (one second of silence) and TTS, with no retries, and prints `OK` or `FAIL` with HTTP status, Google error status, latency and a short message. It prints no key or model output. It uses free quota, and exits 1 when any call fails. On Render, open the service Shell and run `npm run ai:check`.
+
+TTS request format (checked against the Gemini docs on 2026-11-28): `gemini-3.8-*` TTS models use `POST /v1beta/interactions` with `input` (`user_input` text), `response_format` `{type:"audio",mime_type:"audio/wav"}` and `generation_config.speech_config` `[{voice:"Kore"}]`, and return base64 audio in `steps[].content[]`. Earlier previews (`gemini-3.1-flash-tts-preview`, `gemini-2.5-*-tts`) use `generateContent` with `responseModalities: ["AUDIO"]` and `speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName`, returning raw PCM that the server wraps as WAV. Audio sent for transcription has codec parameters removed (`audio/webm;codecs=opus` becomes `audio/webm`) and `audio/mp4` is sent as `audio/m4a`. WebM is not in Google's documented audio format list, so transcription of browser recordings is unverified live. If it is rejected, the client falls back to browser speech or typing.

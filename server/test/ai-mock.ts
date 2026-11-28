@@ -42,6 +42,12 @@ export function createMockAI(): MockAI {
       const body = String(init.body ?? "");
       if (url.includes("generativelanguage.googleapis.com")) {
         const wrap = (text: string) => json({ candidates: [{ content: { parts: [{ text }] } }] });
+        if (url.endsWith("/interactions")) {
+          m.calls.push({ provider: "gemini", kind: "other", url, body });
+          if (m.tts === "http500") return json({ error: { status: "INTERNAL", message: "boom" } }, 500);
+          const wav = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(480, 1)]).toString("base64");
+          return json({ steps: [{ type: "model_output", content: [{ type: "audio", data: wav, mime_type: "audio/wav" }] }] });
+        }
         if (url.includes("tts")) {
           m.calls.push({ provider: "gemini", kind: "other", url, body });
           if (m.tts === "http500") return json({ error: "boom" }, 500);

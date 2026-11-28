@@ -5,6 +5,17 @@ const optionalString = z
   .optional()
   .transform((v) => (v && v.trim() !== "" ? v : undefined));
 
+const csv = (fallback: string) =>
+  z
+    .string()
+    .optional()
+    .transform((v) =>
+      (v === undefined ? fallback : v)
+        .split(",")
+        .map((m) => m.trim())
+        .filter(Boolean),
+    );
+
 const isPlaceholder = (v: string) => /^change-?me/i.test(v);
 
 const schema = z.object({
@@ -24,6 +35,8 @@ const schema = z.object({
   JWT_REFRESH_TTL: z.string().default("7d"),
   GEMINI_API_KEY: optionalString,
   GEMINI_MODEL: z.string().default("gemini-3.5-flash"),
+  // Tried in order after GEMINI_MODEL (text, vision, transcription) on 404, 429, 5xx or timeout.
+  GEMINI_FALLBACK_MODELS: csv("gemini-flash-latest,gemini-3.1-flash-lite"),
   // Only Gemini is used for questions. Evaluation defaults to Gemini too, so GEMINI_API_KEY is the only key needed.
   AI_INTERVIEW_PROVIDER: z.literal("gemini").default("gemini"),
   AI_EVALUATION_PROVIDER: z.enum(["gemini", "deepseek"]).default("gemini"),
@@ -33,7 +46,8 @@ const schema = z.object({
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(25000),
   AI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
   AI_RETRY_DELAY_MS: z.coerce.number().int().min(0).default(500),
-  GEMINI_TTS_MODEL: z.string().default("gemini-3.1-flash-tts-preview"),
+  GEMINI_TTS_MODEL: z.string().default("gemini-3.8-flash-tts"),
+  GEMINI_TTS_FALLBACK_MODELS: csv("gemini-3.8-flash-lite-tts,gemini-2.5-flash-preview-tts"),
   // Video recording. S3-compatible storage (for example Cloudflare R2) is used only when all four required S3_* values are set.
   // Otherwise chunks are stored in Postgres with the limits below.
   S3_ENDPOINT: optionalString,

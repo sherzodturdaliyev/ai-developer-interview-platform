@@ -391,8 +391,12 @@ describe("voice", () => {
     expect(s.headers["content-type"]).toBe("audio/wav");
     const wav = s.body as Buffer;
     expect(wav.subarray(0, 4).toString()).toBe("RIFF");
-    expect(wav.length).toBe(44 + 480);
-    expect(mock.calls.at(-1)!.url).toContain("gemini-3.1-flash-tts-preview");
+    expect(wav.length).toBe(4 + 480);
+    expect(mock.calls.at(-1)!.url).toMatch(/\/v1beta\/interactions$/);
+    const ttsBody = JSON.parse(mock.calls.at(-1)!.body);
+    expect(ttsBody.model).toBe("gemini-3.8-flash-tts");
+    expect(ttsBody.response_format).toEqual({ type: "audio", mime_type: "audio/wav" });
+    expect(ttsBody.generation_config.speech_config).toEqual([{ voice: "Kore" }]);
     // The text sent to TTS is the stored question prompt, never client text.
     expect(mock.calls.at(-1)!.body).toContain("Massivni qanday teskari aylantirasiz?");
     await request.post(`${base()}/voice/speak`).set(bearer(cand)).send({ interviewQuestionId: "00000000-0000-4000-8000-000000000000" }).expect(404);

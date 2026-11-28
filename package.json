@@ -8,6 +8,7 @@
     "db:dev": "node scripts/dev-db.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
+    "ai:check": "npm run ai:check -w server",
     "db:seed": "npm run seed -w server",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
     "test": "npm run test -w server && npm run test -w web",

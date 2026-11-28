@@ -24,7 +24,10 @@ describe("env validation", () => {
     const env = parseEnv(valid);
     expect(env.RECORDING_MAX_MB).toBe(40);
     expect(env.RECORDING_RETENTION_DAYS).toBe(14);
-    expect(env.GEMINI_TTS_MODEL).toBe("gemini-3.1-flash-tts-preview");
+    expect(env.GEMINI_TTS_MODEL).toBe("gemini-3.8-flash-tts");
+    expect(env.GEMINI_FALLBACK_MODELS).toEqual(["gemini-flash-latest", "gemini-3.1-flash-lite"]);
+    expect(parseEnv({ ...valid, GEMINI_FALLBACK_MODELS: " a, b ,," }).GEMINI_FALLBACK_MODELS).toEqual(["a", "b"]);
+    expect(parseEnv({ ...valid, GEMINI_FALLBACK_MODELS: "" }).GEMINI_FALLBACK_MODELS).toEqual([]);
     expect(() => parseEnv({ ...valid, S3_BUCKET: "b" })).toThrow(EnvValidationError);
     expect(parseEnv({ ...valid, S3_ENDPOINT: "https://x", S3_BUCKET: "b", S3_ACCESS_KEY_ID: "k", S3_SECRET_ACCESS_KEY: "s" }).S3_BUCKET).toBe("b");
   });

@@ -33,12 +33,16 @@ services:
         sync: false
       - key: GEMINI_MODEL
         value: gemini-3.5-flash
+      - key: GEMINI_FALLBACK_MODELS
+        value: gemini-flash-latest,gemini-3.1-flash-lite
       - key: AI_INTERVIEW_PROVIDER
         value: gemini
       - key: AI_EVALUATION_PROVIDER
         value: gemini
       - key: GEMINI_TTS_MODEL
-        value: gemini-3.1-flash-tts-preview
+        value: gemini-3.8-flash-tts
+      - key: GEMINI_TTS_FALLBACK_MODELS
+        value: gemini-3.8-flash-lite-tts,gemini-2.5-flash-preview-tts
       # Video storage: Postgres by default. Set the four S3_* values in the dashboard to use S3-compatible storage (for example Cloudflare R2).
       - key: S3_ENDPOINT
         sync: false

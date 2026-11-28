@@ -11,6 +11,8 @@ export function testEnv(overrides: Record<string, string> = {}): Env {
     DATABASE_URL: process.env.TEST_DATABASE_URL!,
     JWT_ACCESS_SECRET: "test-access-secret-0123456789abcdef0123",
     JWT_REFRESH_SECRET: "test-refresh-secret-0123456789abcdef012",
+    GEMINI_FALLBACK_MODELS: "",
+    GEMINI_TTS_FALLBACK_MODELS: "",
     RATE_LIMIT_MAX: "10000",
     RATE_LIMIT_AUTH_MAX: "10000",
     ...overrides,
