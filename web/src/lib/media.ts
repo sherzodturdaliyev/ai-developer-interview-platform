@@ -46,8 +46,9 @@ export type UploadState = "idle" | "uploading" | "retrying" | "failed" | "limit"
 // Records the camera stream in 5 s chunks and uploads them one at a time, in order, with retry.
 export class RecordingUploader {
   private recorder: MediaRecorder | null = null;
-  private queue: { seq: number; blob: Blob }[] = [];
-  private seq: number;
+  private queue: { seq?: number; blob: Blob }[] = [];
+  private seq = 0;
+  private ready: Promise<void> = Promise.resolve();
   private bytes = 0;
   private pumping: Promise<void> | null = null;
   private stopped = false;
@@ -64,13 +65,18 @@ export class RecordingUploader {
     private retryDelayMs = 1000,
   ) {
     this.mimeType = pickVideoType() ?? "video/webm";
-    this.seq = Number(sessionStorage.getItem(this.key) ?? 0) || 0;
-  }
-  private get key() {
-    return `aiv.rec.${this.interviewId}`;
   }
 
-  start(): boolean {
+  // `after` is the previous uploader's finish(), so a camera reconnect continues the sequence after its last chunk.
+  // The next seq comes from the server, so a new tab or cleared storage never reuses a seq.
+  start(after?: Promise<unknown>): boolean {
+    this.ready = (after ?? Promise.resolve())
+      .catch(() => undefined)
+      .then(() => api.get<{ recording: { nextSeq?: number } | null }>(`/interviews/${this.interviewId}/recording`))
+      .then((r) => {
+        this.seq = Math.max(this.seq, r.recording?.nextSeq ?? 0);
+      })
+      .catch(() => undefined);
     try {
       const rec = new MediaRecorder(this.stream, { mimeType: this.mimeType, videoBitsPerSecond: this.config.videoBitrate });
       rec.ondataavailable = (e) => {
@@ -98,16 +104,17 @@ export class RecordingUploader {
       return;
     }
     this.bytes += blob.size;
-    this.queue.push({ seq: this.seq++, blob });
-    sessionStorage.setItem(this.key, String(this.seq));
+    this.queue.push({ blob });
     this.pumping ??= this.pump().finally(() => {
       this.pumping = null;
     });
   }
 
   private async pump() {
+    await this.ready;
     while (this.queue.length > 0) {
       const item = this.queue[0]!;
+      item.seq ??= this.seq++;
       let ok = false;
       for (let attempt = 0; attempt < 4 && !ok; attempt++) {
         this.onState(attempt === 0 ? "uploading" : "retrying");

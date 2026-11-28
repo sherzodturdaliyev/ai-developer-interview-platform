@@ -117,6 +117,32 @@ describe("voice conversation in the room", () => {
   });
 });
 
+describe("recording across a camera reconnect", () => {
+  it("continues the chunk sequence from the server after the first uploader finished", async () => {
+    loginAs("CANDIDATE");
+    const calls = mockFetch((url) => {
+      if (url.endsWith("/interviews/i1/recording")) return { body: { recording: { nextSeq: calls.filter((c) => c.url.includes("/recording/chunks")).length } } };
+      if (url.includes("/recording/chunks")) return { status: 201, body: { duplicate: false } };
+      if (url.endsWith("/recording/finish")) return { body: {} };
+    });
+    const { stream, recorders } = mockMedia();
+    const { RecordingUploader } = await import("../lib/media");
+    const cfg = { maxMb: 10, videoBitrate: 1000 };
+    const first = new RecordingUploader("i1", stream as unknown as MediaStream, cfg, () => undefined, 0);
+    first.start();
+    recorders[0]!.ondataavailable?.({ data: new Blob(["a"]) });
+    recorders[0]!.ondataavailable?.({ data: new Blob(["b"]) });
+    const done = first.finish();
+    const second = new RecordingUploader("i1", stream as unknown as MediaStream, cfg, () => undefined, 0);
+    second.start(done);
+    recorders[1]!.ondataavailable?.({ data: new Blob(["c"]) });
+    await second.finish();
+    const seqs = calls.filter((c) => c.url.includes("/recording/chunks")).map((c) => c.url.split("seq=")[1]);
+    // The fake recorder also emits one final chunk on stop: 3 chunks from the first uploader, 2 from the second.
+    expect(seqs).toEqual(["0", "1", "2", "3", "4"]);
+  });
+});
+
 describe("proctoring client", () => {
   it("never blocks answering when frame analysis fails", async () => {
     loginAs("CANDIDATE");

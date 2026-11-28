@@ -65,6 +65,7 @@ export function InterviewRoom() {
   const config = useAsync(() => api.get<RecordingConfig>("/recordings/config"), []);
   const preview = useRef<HTMLVideoElement>(null);
   const session = useRef<RecordingUploader | null>(null);
+  const lastFinish = useRef<Promise<void> | null>(null);
   const [upload, setUpload] = useState<UploadState>("idle");
   const [proctoring, setProctoring] = useState<"active" | "unavailable">("active");
   const interview = data?.interview;
@@ -115,7 +116,7 @@ export function InterviewRoom() {
       api.post(`/interviews/${id}/proctoring/events`, { type, offsetSec: offset() }).catch(() => undefined);
     };
     const uploader = new RecordingUploader(id, stream, cfg, setUpload);
-    uploader.start();
+    uploader.start(lastFinish.current ?? undefined);
     session.current = uploader;
 
     const track = stream.getVideoTracks()[0];
@@ -153,7 +154,7 @@ export function InterviewRoom() {
       document.removeEventListener("visibilitychange", onVisibility);
       if (session.current === uploader) {
         session.current = null;
-        void uploader.finish();
+        lastFinish.current = uploader.finish();
       }
     };
   }, [inProgress, stream, config.data, id, startedAt]);

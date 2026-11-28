@@ -7,7 +7,7 @@ import { loadOwnInterview, loadVisibleInterview } from "../common/access.js";
 import type { AuthMiddleware } from "../auth/auth.middleware.js";
 import { recordAudit } from "../audit/audit.service.js";
 import type { ChunkStorage } from "./storage.js";
-import { CONSENT_VERSION, consentTextHash, readRecording, recordingConfig, saveChunk } from "./recordings.service.js";
+import { CONSENT_VERSION, consentTextHash, nextChunkSeq, readRecording, recordingConfig, saveChunk } from "./recordings.service.js";
 
 const idParam = z.object({ id: z.string().uuid() });
 const consentSchema = z.object({ accepted: z.literal(true), consentVersion: z.string() });
@@ -82,7 +82,7 @@ export function recordingsRoutes(db: Db, mw: AuthMiddleware, env: Env, storage: 
       const { id } = idParam.parse(req.params);
       await loadVisibleInterview(db, req, id);
       const recording = await db.interviewRecording.findUnique({ where: { interviewId: id } });
-      res.json({ recording: recording ? meta(recording) : null });
+      res.json({ recording: recording ? { ...meta(recording), nextSeq: await nextChunkSeq(db, recording.id) } : null });
     }),
   );
 
@@ -94,11 +94,16 @@ export function recordingsRoutes(db: Db, mw: AuthMiddleware, env: Env, storage: 
       const recording = await db.interviewRecording.findUnique({ where: { interviewId: id } });
       if (!recording || recording.status === "PURGED" || recording.chunkCount === 0) throw notFound("Yozuv topilmadi");
       const data = await readRecording(db, storage, recording.id);
-      await recordAudit(db, { action: "recording.view", actorId: req.auth!.userId, companyId: interview.companyId, entityType: "Interview", entityId: id, ip: req.ip });
+      // One audit entry per playback: seeking (a Range request that does not start at 0) is not logged again.
+      const rangeHeader = /^bytes=(\d*)-(\d*)$/.exec(req.header("range") ?? "");
+      const startsAtZero = !rangeHeader || (!!rangeHeader[1] && Number(rangeHeader[1]) === 0);
+      if (startsAtZero) {
+        await recordAudit(db, { action: "recording.view", actorId: req.auth!.userId, companyId: interview.companyId, entityType: "Interview", entityId: id, ip: req.ip });
+      }
       res.setHeader("content-type", recording.mimeType);
       res.setHeader("accept-ranges", "bytes");
       res.setHeader("cache-control", "private, no-store");
-      const range = /^bytes=(\d*)-(\d*)$/.exec(req.header("range") ?? "");
+      const range = rangeHeader;
       if (range && (range[1] || range[2])) {
         let start = range[1] ? Number(range[1]) : data.length - Number(range[2]);
         let end = range[1] && range[2] ? Number(range[2]) : data.length - 1;

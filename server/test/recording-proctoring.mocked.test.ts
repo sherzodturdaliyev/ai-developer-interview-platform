@@ -114,9 +114,11 @@ describe("recording chunks", () => {
     expect(dup.body.duplicate).toBe(true);
     await chunk(2, c).expect(201);
     await request.post(`${base()}/recording/finish`).set(bearer(cand)).send({ durationSec: 42 }).expect(200);
-    await chunk(3, c).expect(409);
+    // While the interview runs, a chunk after finish reopens the recording (camera reconnect).
+    await chunk(3, c).expect(201);
+    await request.post(`${base()}/recording/finish`).set(bearer(cand)).send({ durationSec: 42 }).expect(200);
 
-    const full = Buffer.concat([a, b, c]);
+    const full = Buffer.concat([a, b, c, c]);
     const res = await request.get(`${base()}/recording/stream`).set(bearer(hr)).buffer(true).parse((r, cb) => {
       const parts: Buffer[] = [];
       r.on("data", (d: Buffer) => parts.push(d));
@@ -127,8 +129,10 @@ describe("recording chunks", () => {
     const part = await request.get(`${base()}/recording/stream`).set(bearer(cand)).set("range", "bytes=5-9").expect(206);
     expect(part.headers["content-range"]).toBe(`bytes 5-9/${full.length}`);
     const meta = await request.get(`${base()}/recording`).set(bearer(hr)).expect(200);
-    expect(meta.body.recording).toMatchObject({ status: "FINISHED", chunkCount: 3, sizeBytes: full.length, durationSec: 42, storageKind: "db" });
-    expect(await db.auditLog.count({ where: { action: "recording.view" } })).toBe(2);
+    expect(meta.body.recording).toMatchObject({ status: "FINISHED", chunkCount: 4, sizeBytes: full.length, durationSec: 42, storageKind: "db" });
+    expect(meta.body.recording.nextSeq).toBe(4);
+    // Full playback is audited, a seek (Range not starting at 0) is not.
+    expect(await db.auditLog.count({ where: { action: "recording.view" } })).toBe(1);
 
     // Other candidate, other company's HR and unauthenticated callers cannot read it.
     const other = await tok("cand-a2@x.com");
@@ -139,6 +143,35 @@ describe("recording chunks", () => {
     await request.get(`${base()}/recording/stream`).expect(401);
     await chunk(9, a, request, other).expect(404);
     await chunk(9, a, request, hr).expect(403);
+  });
+
+  it("reopens a finished recording after a camera reconnect, but not once the interview is completed", async () => {
+    await startConsented();
+    await chunk(0, Buffer.from("one")).expect(201);
+    await request.post(`${base()}/recording/finish`).set(bearer(cand)).send({}).expect(200);
+    await chunk(1, Buffer.from("two")).expect(201);
+    const rec = await db.interviewRecording.findUniqueOrThrow({ where: { interviewId } });
+    expect(rec).toMatchObject({ status: "RECORDING", chunkCount: 2, finishedAt: null });
+    await request.post(`${base()}/recording/finish`).set(bearer(cand)).send({}).expect(200);
+    await db.interview.update({ where: { id: interviewId }, data: { status: "COMPLETED" } });
+    await chunk(2, Buffer.from("late")).expect(409);
+    expect((await db.interviewRecording.findUniqueOrThrow({ where: { interviewId } })).status).toBe("FINISHED");
+  });
+
+  it("does not report a database failure as a duplicate chunk", async () => {
+    await startConsented();
+    await chunk(0, Buffer.from("one")).expect(201);
+    const failing = new Proxy(db, {
+      get(target, prop, recv) {
+        if (prop === "recordingChunk") return new Proxy(target.recordingChunk, { get: (t, p, r) => (p === "create" ? async () => { throw new Error("connection lost"); } : Reflect.get(t, p, r)) });
+        return Reflect.get(target, prop, recv);
+      },
+    });
+    const interview = await db.interview.findUniqueOrThrow({ where: { id: interviewId } });
+    const { saveChunk } = await import("../src/modules/recordings/recordings.service.js");
+    const storage = new DbChunkStorage();
+    await expect(saveChunk(failing as typeof db, testEnv(AI_ENV), storage, interview, { seq: 1, data: Buffer.from("x"), mimeType: "video/webm" })).rejects.toThrow("connection lost");
+    expect(await db.recordingChunk.count()).toBe(1);
   });
 
   it("rejects chunks over the size limit with a clear code", async () => {
@@ -160,6 +193,31 @@ describe("recording chunks", () => {
     expect(await db.recordingChunk.count()).toBe(0);
     expect((await db.interviewRecording.findUniqueOrThrow({ where: { interviewId } })).status).toBe("PURGED");
     await request.get(`${base()}/recording/stream`).set(bearer(hr)).expect(404);
+  });
+});
+
+describe("purge resilience", () => {
+  it("keeps purging other recordings when one storage delete fails", async () => {
+    const second = (await db.interview.create({ data: { companyId: companyA, candidateId: candA, status: "IN_PROGRESS" } })).id;
+    const past = new Date(Date.now() - 1000);
+    const r1 = await db.interviewRecording.create({ data: { interviewId, mimeType: "video/webm", storageKind: "s3", expiresAt: past } });
+    const r2 = await db.interviewRecording.create({ data: { interviewId: second, mimeType: "video/webm", storageKind: "s3", expiresAt: past } });
+    await db.recordingChunk.create({ data: { recordingId: r1.id, seq: 0, objectKey: "k1", size: 1 } });
+    await db.recordingChunk.create({ data: { recordingId: r2.id, seq: 0, objectKey: "k2", size: 1 } });
+    const deleted: string[] = [];
+    const storage = {
+      kind: "s3",
+      put: async () => ({ bytes: null, objectKey: null }),
+      get: async () => Buffer.alloc(0),
+      delete: async (c: { objectKey: string | null }) => {
+        if (c.objectKey === "k1") throw new Error("s3 down");
+        deleted.push(c.objectKey!);
+      },
+    } as unknown as ChunkStorage;
+    expect(await purgeExpiredRecordings(db, storage)).toBe(1);
+    expect(deleted).toEqual(["k2"]);
+    expect((await db.interviewRecording.findUniqueOrThrow({ where: { id: r1.id } })).status).toBe("RECORDING");
+    expect((await db.interviewRecording.findUniqueOrThrow({ where: { id: r2.id } })).status).toBe("PURGED");
   });
 });
 
