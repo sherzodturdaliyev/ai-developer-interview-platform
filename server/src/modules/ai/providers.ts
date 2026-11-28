@@ -38,7 +38,24 @@ const SAFETY_RULES = [
 
 const fence = (label: string, text: string) => `<<<${label}\n${text.replaceAll("<<<", "< < <")}\n${label}>>>`;
 
-export class GeminiProvider implements InterviewerProvider {
+/** Evaluation prompts are provider independent: Gemini and DeepSeek receive exactly the same text. */
+export function buildEvaluationPrompts(input: EvaluationInput): { system: string; user: string } {
+    const system = [
+      "Sen texnik javoblarni rubrika bo'yicha baholovchi ekspertsan. Natijani o'zbek tilida (lotin yozuvi) yoz.",
+      SAFETY_RULES,
+      'Agar javob bo\'sh, savolga aloqasiz yoki baholash uchun yetarli bo\'lmasa, requiresHumanReview=true qil va limitations ga sababini yoz.',
+      `JSON shakli: {"score": number (0..${input.maxScore}), "maxScore": ${input.maxScore}, "reasoning": string, "strengths": string[], "gaps": string[], "limitations": string[], "requiresHumanReview": boolean}`,
+    ].join("\n");
+    const user = [
+      `Savol:\n${input.prompt}`,
+      `Rubrika:\n${JSON.stringify(input.rubric)}`,
+      `Javob formati: ${input.format}${input.language ? `, til: ${input.language}` : ""}`,
+      fence("NOMZOD_JAVOBI", input.answer),
+    ].join("\n\n");
+  return { system, user };
+}
+
+export class GeminiProvider implements InterviewerProvider, EvaluatorProvider {
   readonly provider = "gemini";
   constructor(
     readonly model: string,
@@ -47,7 +64,7 @@ export class GeminiProvider implements InterviewerProvider {
     private readonly opts: CallOptions,
   ) {}
 
-  private call<T>(prompt: string, schema: Parameters<typeof callJson<T>>[4]): Promise<T> {
+  private call<T>(prompt: string, schema: Parameters<typeof callJson<T>>[4], opts: { temperature?: number; system?: string } = {}): Promise<T> {
     return callJson<T>(
       this.opts,
       this.fetchImpl,
@@ -57,8 +74,9 @@ export class GeminiProvider implements InterviewerProvider {
           method: "POST",
           headers: { "content-type": "application/json", "x-goog-api-key": this.apiKey },
           body: JSON.stringify({
+            ...(opts.system ? { systemInstruction: { parts: [{ text: opts.system }] } } : {}),
             contents: [{ role: "user", parts: [{ text: prompt }] }],
-            generationConfig: { responseMimeType: "application/json", temperature: 0.4 },
+            generationConfig: { responseMimeType: "application/json", temperature: opts.temperature ?? 0.4 },
           }),
         },
       }),
@@ -93,6 +111,12 @@ export class GeminiProvider implements InterviewerProvider {
     ].join("\n\n");
     return this.call(prompt, narrativeSchema);
   }
+
+  // Same prompts, rubric and output schema as DeepSeek. Temperature 0 for repeatable scoring.
+  evaluate(input: EvaluationInput): Promise<EvaluationOutput> {
+    const { system, user } = buildEvaluationPrompts(input);
+    return this.call(user, evaluationOutputSchema, { temperature: 0, system });
+  }
 }
 
 export class DeepSeekProvider implements EvaluatorProvider {
@@ -106,18 +130,7 @@ export class DeepSeekProvider implements EvaluatorProvider {
   ) {}
 
   evaluate(input: EvaluationInput): Promise<EvaluationOutput> {
-    const system = [
-      "Sen texnik javoblarni rubrika bo'yicha baholovchi ekspertsan. Natijani o'zbek tilida (lotin yozuvi) yoz.",
-      SAFETY_RULES,
-      'Agar javob bo\'sh, savolga aloqasiz yoki baholash uchun yetarli bo\'lmasa, requiresHumanReview=true qil va limitations ga sababini yoz.',
-      `JSON shakli: {"score": number (0..${input.maxScore}), "maxScore": ${input.maxScore}, "reasoning": string, "strengths": string[], "gaps": string[], "limitations": string[], "requiresHumanReview": boolean}`,
-    ].join("\n");
-    const user = [
-      `Savol:\n${input.prompt}`,
-      `Rubrika:\n${JSON.stringify(input.rubric)}`,
-      `Javob formati: ${input.format}${input.language ? `, til: ${input.language}` : ""}`,
-      fence("NOMZOD_JAVOBI", input.answer),
-    ].join("\n\n");
+    const { system, user } = buildEvaluationPrompts(input);
     return callJson(
       this.opts,
       this.fetchImpl,
@@ -158,15 +171,21 @@ export class AIProviderManager {
     return !!this.env.GEMINI_API_KEY;
   }
   isEvaluatorConfigured(): boolean {
-    return !!this.env.DEEPSEEK_API_KEY;
+    return this.env.AI_EVALUATION_PROVIDER === "deepseek" ? !!this.env.DEEPSEEK_API_KEY : !!this.env.GEMINI_API_KEY;
   }
 
-  interviewer(): InterviewerProvider {
+  private gemini(): GeminiProvider {
     if (!this.env.GEMINI_API_KEY) throw new AIError("NOT_CONFIGURED", "gemini", "GEMINI_API_KEY is not set");
     return new GeminiProvider(this.env.GEMINI_MODEL, this.env.GEMINI_API_KEY, this.fetchImpl, { provider: "gemini", ...this.opts });
   }
 
+  interviewer(): InterviewerProvider {
+    return this.gemini();
+  }
+
+  /** Gemini by default (free tier). DeepSeek is optional and only used when AI_EVALUATION_PROVIDER=deepseek. */
   evaluator(): EvaluatorProvider {
+    if (this.env.AI_EVALUATION_PROVIDER !== "deepseek") return this.gemini();
     if (!this.env.DEEPSEEK_API_KEY) throw new AIError("NOT_CONFIGURED", "deepseek", "DEEPSEEK_API_KEY is not set");
     return new DeepSeekProvider(this.env.DEEPSEEK_MODEL, this.env.DEEPSEEK_API_KEY, this.env.DEEPSEEK_BASE_URL, this.fetchImpl, {
       provider: "deepseek",

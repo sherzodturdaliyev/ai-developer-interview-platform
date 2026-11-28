@@ -61,7 +61,7 @@ export function ErrorBox({ error, onRetry }: { error: ApiError | Error | string 
       {e?.isAiNotConfigured ? (
         <>
           <p className="font-semibold">AI kaliti sozlanmagan</p>
-          <p>Administrator server muhitida GEMINI_API_KEY va DEEPSEEK_API_KEY qiymatlarini sozlashi kerak. Shundan keyin qayta urinib ko'ring.</p>
+          <p>Administrator server muhitida GEMINI_API_KEY qiymatini sozlashi kerak. Shundan keyin qayta urinib ko'ring.</p>
         </>
       ) : e?.isAiUnavailable ? (
         <>

@@ -1,4 +1,4 @@
-// MOCKED tests: Gemini and DeepSeek HTTP calls are replaced by test/ai-mock.ts. No live AI is involved.
+// MOCKED tests: Gemini (and optional DeepSeek) HTTP calls are replaced by test/ai-mock.ts. No live AI is involved.
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { createDb } from "../src/modules/common/db.js";
@@ -6,7 +6,8 @@ import supertest from "supertest";
 import { bearer, loginAs, makeUser, resetDb, testEnv } from "./helpers.js";
 import { createMockAI, type MockAI } from "./ai-mock.js";
 
-const AI_ENV = { GEMINI_API_KEY: "test-gemini-key", DEEPSEEK_API_KEY: "test-deepseek-key", AI_RETRY_DELAY_MS: "0", AI_MAX_RETRIES: "1" };
+// GEMINI_API_KEY is the only key required. DeepSeek is optional and not configured here.
+const AI_ENV = { GEMINI_API_KEY: "test-gemini-key", AI_RETRY_DELAY_MS: "0", AI_MAX_RETRIES: "1" };
 
 function build(withKeys: boolean) {
   const env = testEnv(withKeys ? AI_ENV : { AI_RETRY_DELAY_MS: "0" });
@@ -30,7 +31,7 @@ const tok = async (r: typeof withKeys.request, email: string) => (await loginAs(
 beforeEach(async () => {
   await resetDb(db);
   withKeys.mock.ratio = 0.8;
-  withKeys.mock.deepseek = "ok";
+  withKeys.mock.evaluation = "ok";
   withKeys.mock.gemini = "ok";
   withKeys.mock.calls.length = 0;
   companyA = (await db.company.create({ data: { name: "A", slug: "a" } })).id;
@@ -100,7 +101,7 @@ describe("full interview workflow (mocked AI)", () => {
     expect(a1.body.evaluationStatus).toBe("COMPLETED");
     expect(a1.body.score).toBeUndefined();
     // Candidate code is only sent as fenced text to the evaluator.
-    const dsCall = mock.calls.find((c) => c.provider === "deepseek")!;
+    const dsCall = mock.calls.find((c) => c.kind === "evaluation")!;
     expect(dsCall.body).toContain("NOMZOD_JAVOBI");
     await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(cand)).send({ interviewQuestionId: q1.body.question.id, content: "x" }).expect(409);
 
@@ -129,7 +130,7 @@ describe("full interview workflow (mocked AI)", () => {
     // Evaluations record provider and model.
     const detail = await request.get(`/api/v1/interviews/${id}`).set(bearer(hr)).expect(200);
     const ev = detail.body.questions[0].answer.evaluations[0];
-    expect(ev).toMatchObject({ status: "COMPLETED", provider: "deepseek", model: "deepseek-chat", score: 8, maxScore: 10 });
+    expect(ev).toMatchObject({ status: "COMPLETED", provider: "gemini", model: "gemini-2.5-flash", score: 8, maxScore: 10 });
 
     // Reviews: HR and tech lead.
     const tech = await tok(request, "tech-a@x.com");
@@ -238,14 +239,14 @@ describe("AI failures never fabricate results", () => {
     const cand = await tok(request, "cand-a@x.com");
     await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
     const q1 = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
-    mock.deepseek = "http500";
+    mock.evaluation = "http500";
     const a1 = await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(cand)).send({ interviewQuestionId: q1.body.question.id, content: "javob 1" }).expect(201);
     expect(a1.body.evaluationStatus).toBe("FAILED");
     // 1 initial try + 1 bounded retry
-    expect(mock.calls.filter((c) => c.provider === "deepseek")).toHaveLength(2);
+    expect(mock.calls.filter((c) => c.kind === "evaluation")).toHaveLength(2);
 
     const q2 = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
-    mock.deepseek = "malformed";
+    mock.evaluation = "malformed";
     const a2 = await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(cand)).send({ interviewQuestionId: q2.body.question.id, content: "javob 2" }).expect(201);
     expect(a2.body.evaluationStatus).toBe("FAILED");
     expect(await db.answer.count()).toBe(2);
@@ -257,7 +258,7 @@ describe("AI failures never fabricate results", () => {
 
     // Candidates cannot retry.
     await request.post(`/api/v1/interviews/${id}/evaluations/retry`).set(bearer(cand)).expect(403);
-    mock.deepseek = "ok";
+    mock.evaluation = "ok";
     const retry = await request.post(`/api/v1/interviews/${id}/evaluations/retry`).set(bearer(hr)).expect(200);
     expect(retry.body.items.map((i: { status: string }) => i.status)).toEqual(["COMPLETED", "COMPLETED"]);
     const after = (await request.get(`/api/v1/interviews/${id}/report`).set(bearer(hr))).body.report;
@@ -271,7 +272,7 @@ describe("AI failures never fabricate results", () => {
     const cand = await tok(request, "cand-a@x.com");
     await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
     const q = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
-    mock.deepseek = "requiresReview";
+    mock.evaluation = "requiresReview";
     const a = await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(cand)).send({ interviewQuestionId: q.body.question.id, content: "javob" }).expect(201);
     expect(a.body.evaluationStatus).toBe("REQUIRES_REVIEW");
     await request.post(`/api/v1/interviews/${id}/complete`).set(bearer(cand)).expect(200);
@@ -365,5 +366,48 @@ describe("tenant and candidate isolation", () => {
     await request.patch(`/api/v1/memberships/${bMember.id}`).set(bearer(admin)).send({ role: "ADMIN" }).expect(404);
     await request.delete(`/api/v1/memberships/${bMember.id}`).set(bearer(admin)).expect(404);
     await request.delete(`/api/v1/memberships/${cand.id}`).set(bearer(admin)).expect(204);
+  });
+});
+
+describe("evaluation provider selection", () => {
+  it("evaluates with Gemini and needs no DeepSeek key by default", async () => {
+    const { request, mock } = withKeys;
+    const { hr } = await createTemplate();
+    const id = await assign(request, hr);
+    const cand = await tok(request, "cand-a@x.com");
+    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    const q = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
+    const a = await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(cand)).send({ interviewQuestionId: q.body.question.id, content: "javob" }).expect(201);
+    expect(a.body.evaluationStatus).toBe("COMPLETED");
+    expect(mock.calls.some((c) => c.provider === "deepseek")).toBe(false);
+    const evCall = mock.calls.find((c) => c.kind === "evaluation")!;
+    expect(evCall.url).toContain("gemini-2.5-flash");
+  });
+
+  it("still supports DeepSeek when explicitly configured", async () => {
+    const env = testEnv({ ...AI_ENV, AI_EVALUATION_PROVIDER: "deepseek", DEEPSEEK_API_KEY: "ds-key" });
+    const mock = createMockAI();
+    const request = supertest(createApp({ env, db, fetchImpl: mock.fetch }));
+    const { hr } = await createTemplate();
+    const id = await assign(withKeys.request, hr);
+    const cand = await tok(request, "cand-a@x.com");
+    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    const q = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
+    await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(cand)).send({ interviewQuestionId: q.body.question.id, content: "javob" }).expect(201);
+    const ev = await db.evaluation.findFirstOrThrow();
+    expect(ev).toMatchObject({ provider: "deepseek", status: "COMPLETED" });
+  });
+
+  it("DeepSeek selected without its key reports AI_NOT_CONFIGURED", async () => {
+    const env = testEnv({ ...AI_ENV, AI_EVALUATION_PROVIDER: "deepseek" });
+    const mock = createMockAI();
+    const request = supertest(createApp({ env, db, fetchImpl: mock.fetch }));
+    const { hr } = await createTemplate();
+    const id = await assign(withKeys.request, hr);
+    const cand = await tok(request, "cand-a@x.com");
+    await request.post(`/api/v1/interviews/${id}/start`).set(bearer(cand)).expect(200);
+    const q = await request.post(`/api/v1/interviews/${id}/questions/next`).set(bearer(cand)).expect(200);
+    const a = await request.post(`/api/v1/interviews/${id}/answers`).set(bearer(cand)).send({ interviewQuestionId: q.body.question.id, content: "javob" }).expect(201);
+    expect(a.body.evaluationStatus).toBe("PENDING");
   });
 });

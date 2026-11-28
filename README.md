@@ -42,13 +42,15 @@ npm run dev                 # API on PORT (default 3000)
 
 ## Environment
 
-See `.env.example`. Required: `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (at least 32 characters each). The server validates the environment at startup and prints every problem. AI keys (`GEMINI_API_KEY`, `DEEPSEEK_API_KEY`) are optional at startup. Without them, AI endpoints return a clear `AI_NOT_CONFIGURED` error and no AI output is invented. `AI_TIMEOUT_MS`, `AI_MAX_RETRIES`, `AI_RETRY_DELAY_MS` tune provider calls. Never commit real secrets.
+See `.env.example`. Required: `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (at least 32 characters each). The server validates the environment at startup and prints every problem. The project uses free services only. The one AI key needed is `GEMINI_API_KEY` (model `gemini-2.5-flash`, set by `GEMINI_MODEL`). It is optional at startup. Without it, AI endpoints return a clear `AI_NOT_CONFIGURED` error and no AI output is invented. `AI_TIMEOUT_MS`, `AI_MAX_RETRIES`, `AI_RETRY_DELAY_MS` tune provider calls. DeepSeek is paid and not used. Its provider code stays as an option: set `AI_EVALUATION_PROVIDER=deepseek` and `DEEPSEEK_API_KEY` to use it. Both `AI_INTERVIEW_PROVIDER` and `AI_EVALUATION_PROVIDER` default to `gemini`. Never commit real secrets.
+
+Hosting target is Render's free tier only (free web service and free PostgreSQL). There is no `render.yaml` yet.
 
 ## Tests
 
 `npm test` needs no installed database by default. It starts PGlite (PostgreSQL compiled to WebAssembly, served over a local socket on port 5435), applies `prisma/migrations` with `prisma migrate deploy` and runs the tests. This works as root. To use a real server instead, set `TEST_DATABASE_URL`, for example `postgresql://postgres:postgres@localhost:5433/interview_test?schema=public`. The database name must end in `_test`. It is dropped and recreated on every run.
 
-Tests named `*.mocked.test.ts` replace the Gemini and DeepSeek HTTP calls with a mock (`server/test/ai-mock.ts`). `*.live.test.ts` call the real providers and are skipped unless `GEMINI_API_KEY` / `DEEPSEEK_API_KEY` are set. No live AI run has been performed so far.
+Tests named `*.mocked.test.ts` replace the Gemini HTTP calls (and the optional DeepSeek ones) with a mock (`server/test/ai-mock.ts`). `*.live.test.ts` call the real Gemini API and are skipped unless `GEMINI_API_KEY` is set. No live AI run has been performed so far.
 
 ## API
 
@@ -64,7 +66,7 @@ All routes are under `/api/v1`. Errors use `{ "error": { "code", "message" } }`.
 - `GET /reports`, `GET /reports/:id`, `GET /reports/:id/export` (PDF), `POST /reports/:id/review` (HR, tech lead)
 - `GET /notifications`, `POST /notifications/:id/read`, `POST /notifications/read-all`, `GET /analytics`
 
-Gemini generates questions and the report narrative. DeepSeek evaluates answers. Answers are stored before any AI call. If evaluation fails or a key is missing the evaluation stays `PENDING` or `FAILED` with no score, and staff can retry. `POST /interviews/:id/questions/next?source=bank` uses the fixed fallback bank, and the question is marked `source: "BANK"` (not AI). Candidate code is never executed. A candidate sees their own report only after both HR and tech lead have reviewed it.
+Gemini generates questions, evaluates answers against the rubric and writes the report narrative (DeepSeek can evaluate instead only if configured as above). Answers are stored before any AI call. If evaluation fails or a key is missing the evaluation stays `PENDING` or `FAILED` with no score, and staff can retry. `POST /interviews/:id/questions/next?source=bank` uses the fixed fallback bank, and the question is marked `source: "BANK"` (not AI). Candidate code is never executed. A candidate sees their own report only after both HR and tech lead have reviewed it.
 
 Roles: `CANDIDATE`, `HR_MANAGER`, `TECH_LEAD`, `ADMIN`. All data is scoped to the caller's company. Auth responses carry a short-lived access token and a refresh token. Logout invalidates every refresh token of that user.
 
