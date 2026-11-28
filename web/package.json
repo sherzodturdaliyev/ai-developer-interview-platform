@@ -1,0 +1,9 @@
+{
+  "name": "web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "typecheck": "node -e \"console.log('web: no sources yet (frontend arrives in a later feature)')\"",
+    "build": "node scripts/placeholder-build.mjs"
+  }
+}

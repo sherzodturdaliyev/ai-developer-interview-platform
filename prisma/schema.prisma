@@ -1,0 +1,382 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CANDIDATE
+  HR_MANAGER
+  TECH_LEAD
+  ADMIN
+}
+
+enum Level {
+  JUNIOR
+  MIDDLE
+  SENIOR
+}
+
+enum VacancyStatus {
+  DRAFT
+  OPEN
+  CLOSED
+}
+
+enum InterviewStatus {
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum SectionType {
+  PROGRAMMING
+  ALGORITHMS
+  DATABASE
+}
+
+enum QuestionSource {
+  BANK
+  AI_GENERATED
+}
+
+enum AnswerFormat {
+  TEXT
+  CODE
+}
+
+// Evaluation lifecycle. Scores are never fabricated: FAILED and PENDING carry no score.
+enum EvaluationStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REQUIRES_REVIEW
+}
+
+enum ReportStatus {
+  DRAFT
+  READY
+  REVIEWED
+}
+
+enum ReviewerDecision {
+  RECOMMEND
+  HOLD
+  NOT_RECOMMEND
+}
+
+enum ReviewType {
+  HR
+  TECH_LEAD
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String
+  fullName     String
+  role         Role     @default(CANDIDATE)
+  isActive     Boolean  @default(true)
+  // Incremented on logout to invalidate every issued refresh token.
+  tokenVersion Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships      CompanyMembership[]
+  candidateProfile CandidateProfile?
+  interviews       Interview[]         @relation("InterviewCandidate")
+  reviews          HumanReview[]
+  notifications    Notification[]
+  auditLogs        AuditLog[]
+}
+
+model Company {
+  id                String   @id @default(uuid())
+  name              String
+  slug              String   @unique
+  // Configurable data retention for candidate data (days). Null means keep until deleted.
+  dataRetentionDays Int?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  memberships        CompanyMembership[]
+  candidateProfiles  CandidateProfile[]
+  vacancies          Vacancy[]
+  interviewTemplates InterviewTemplate[]
+  interviews         Interview[]
+  questions          Question[]
+  reports            InterviewReport[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+}
+
+model CompanyMembership {
+  id        String   @id @default(uuid())
+  userId    String
+  companyId String
+  role      Role
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+  @@index([companyId])
+}
+
+model CandidateProfile {
+  id              String   @id @default(uuid())
+  userId          String   @unique
+  companyId       String?
+  headline        String?
+  yearsExperience Int?
+  skills          String[]
+  bio             String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  @@index([companyId])
+}
+
+model Vacancy {
+  id                   String        @id @default(uuid())
+  companyId            String
+  title                String
+  description          String?
+  level                Level         @default(MIDDLE)
+  requiredTechnologies String[]
+  status               VacancyStatus @default(DRAFT)
+  createdById          String?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  company    Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  templates  InterviewTemplate[]
+  interviews Interview[]
+
+  @@index([companyId])
+}
+
+model InterviewTemplate {
+  id              String   @id @default(uuid())
+  companyId       String
+  vacancyId       String?
+  name            String
+  level           Level    @default(MIDDLE)
+  durationMinutes Int      @default(45)
+  maxQuestions    Int      @default(10)
+  // Section configuration: [{ "type": "PROGRAMMING", "topics": ["TypeScript"], "questionCount": 4 }]
+  sections        Json
+  createdById     String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  vacancy    Vacancy?    @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
+  interviews Interview[]
+
+  @@index([companyId])
+  @@index([vacancyId])
+}
+
+model Interview {
+  id                String          @id @default(uuid())
+  companyId         String
+  candidateId       String
+  vacancyId         String?
+  templateId        String?
+  status            InterviewStatus @default(ASSIGNED)
+  level             Level           @default(MIDDLE)
+  durationMinutes   Int             @default(45)
+  maxQuestions      Int             @default(10)
+  // Adaptive difficulty, 1 (easiest) to 5 (hardest).
+  currentDifficulty Int             @default(2)
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  company   Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  candidate User                @relation("InterviewCandidate", fields: [candidateId], references: [id], onDelete: Cascade)
+  vacancy   Vacancy?            @relation(fields: [vacancyId], references: [id], onDelete: SetNull)
+  template  InterviewTemplate?  @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  sections  InterviewSection[]
+  questions InterviewQuestion[]
+  report    InterviewReport?
+
+  @@index([companyId])
+  @@index([candidateId])
+}
+
+model InterviewSection {
+  id          String      @id @default(uuid())
+  interviewId String
+  type        SectionType
+  topics      String[]
+  position    Int         @default(0)
+  maxScore    Float       @default(100)
+
+  interview Interview           @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  questions InterviewQuestion[]
+
+  @@index([interviewId])
+}
+
+// Question bank entry (fallback bank or AI-generated and saved for reuse). companyId null = global bank.
+model Question {
+  id         String         @id @default(uuid())
+  companyId  String?
+  type       SectionType
+  topic      String
+  level      Level          @default(MIDDLE)
+  difficulty Int            @default(2)
+  prompt     String
+  // Rubric criteria: [{ "criterion": "...", "weight": 1, "description": "..." }]
+  rubric     Json
+  maxScore   Float          @default(10)
+  source     QuestionSource @default(BANK)
+  createdAt  DateTime       @default(now())
+
+  company Company?            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  asked   InterviewQuestion[]
+
+  @@index([companyId])
+  @@index([type, level])
+}
+
+// A question as asked within one interview (snapshot of prompt and rubric at ask time).
+model InterviewQuestion {
+  id          String   @id @default(uuid())
+  interviewId String
+  sectionId   String?
+  questionId  String?
+  position    Int
+  prompt      String
+  rubric      Json
+  difficulty  Int      @default(2)
+  maxScore    Float    @default(10)
+  askedAt     DateTime @default(now())
+
+  interview Interview         @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  section   InterviewSection? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  question  Question?         @relation(fields: [questionId], references: [id], onDelete: SetNull)
+  answer    Answer?
+
+  @@unique([interviewId, position])
+  @@index([sectionId])
+}
+
+model Answer {
+  id                  String       @id @default(uuid())
+  interviewQuestionId String       @unique
+  format              AnswerFormat @default(TEXT)
+  content             String
+  language            String?
+  submittedAt         DateTime     @default(now())
+
+  interviewQuestion InterviewQuestion @relation(fields: [interviewQuestionId], references: [id], onDelete: Cascade)
+  evaluations       Evaluation[]
+}
+
+model Evaluation {
+  id                  String           @id @default(uuid())
+  answerId            String
+  status              EvaluationStatus @default(PENDING)
+  // Null unless status is COMPLETED or REQUIRES_REVIEW with a real provider result.
+  score               Float?
+  maxScore            Float?
+  reasoning           String?
+  strengths           String[]
+  gaps                String[]
+  limitations         String[]
+  requiresHumanReview Boolean          @default(false)
+  provider            String?
+  model               String?
+  errorMessage        String?
+  attempts            Int              @default(0)
+  createdAt           DateTime         @default(now())
+  updatedAt           DateTime         @updatedAt
+
+  answer Answer @relation(fields: [answerId], references: [id], onDelete: Cascade)
+
+  @@index([answerId])
+}
+
+model InterviewReport {
+  id            String       @id @default(uuid())
+  interviewId   String       @unique
+  companyId     String
+  status        ReportStatus @default(DRAFT)
+  overallScore  Float?
+  // [{ "sectionId": "...", "type": "PROGRAMMING", "score": 7.5, "maxScore": 10, "explanation": "..." }]
+  sectionScores Json?
+  narrative     String?
+  limitations   String[]
+  provider      String?
+  model         String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  interview Interview     @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  company   Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  reviews   HumanReview[]
+
+  @@index([companyId])
+}
+
+model HumanReview {
+  id         String           @id @default(uuid())
+  reportId   String
+  reviewerId String
+  type       ReviewType
+  decision   ReviewerDecision
+  conclusion String
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  report   InterviewReport @relation(fields: [reportId], references: [id], onDelete: Cascade)
+  reviewer User            @relation(fields: [reviewerId], references: [id], onDelete: Cascade)
+
+  @@index([reportId])
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  companyId String?
+  type      String
+  title     String
+  body      String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company Company? @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  companyId  String?
+  actorId    String?
+  action     String
+  entityType String?
+  entityId   String?
+  metadata   Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  company Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  actor   User?    @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, createdAt])
+  @@index([actorId])
+}

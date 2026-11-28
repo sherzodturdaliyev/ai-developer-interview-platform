@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { EnvValidationError, parseEnv } from "../src/modules/common/env.js";
+
+const valid = {
+  DATABASE_URL: "postgresql://u:p@localhost:5432/db",
+  JWT_ACCESS_SECRET: "a".repeat(32),
+  JWT_REFRESH_SECRET: "b".repeat(32),
+};
+
+describe("env validation", () => {
+  it("accepts a minimal valid env and applies defaults", () => {
+    const env = parseEnv(valid);
+    expect(env.PORT).toBe(3000);
+    expect(env.NODE_ENV).toBe("development");
+    expect(env.DEEPSEEK_BASE_URL).toBe("https://api.deepseek.com");
+    expect(env.GEMINI_API_KEY).toBeUndefined();
+  });
+
+  it("treats empty optional keys as undefined", () => {
+    expect(parseEnv({ ...valid, GEMINI_API_KEY: "" }).GEMINI_API_KEY).toBeUndefined();
+  });
+
+  it("reports every problem with a clear message", () => {
+    try {
+      parseEnv({ JWT_ACCESS_SECRET: "short", PORT: "abc" });
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(EnvValidationError);
+      const msg = (err as Error).message;
+      expect(msg).toContain("DATABASE_URL");
+      expect(msg).toContain("JWT_ACCESS_SECRET must be at least 32 characters");
+      expect(msg).toContain("JWT_REFRESH_SECRET");
+      expect(msg).toContain("PORT");
+    }
+  });
+
+  it("rejects a non-postgres DATABASE_URL", () => {
+    expect(() => parseEnv({ ...valid, DATABASE_URL: "mysql://x" })).toThrow(/postgresql/);
+  });
+});

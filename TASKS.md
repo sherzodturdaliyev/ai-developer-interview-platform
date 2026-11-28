@@ -1,0 +1,25 @@
+# Tasks
+
+Statuses: Planned, In progress, Implemented, Verified. "Verified" requires passing automated tests as evidence.
+
+| Area | Item | Status | Evidence |
+| --- | --- | --- | --- |
+| Foundation | npm workspaces monorepo, TypeScript, Vitest | Verified | `npm run typecheck`, `npm test`, `npm run build` |
+| Foundation | Env validation with Zod | Verified | `server/test/env.test.ts` |
+| Foundation | Prisma schema for all entities and initial migration | Verified | Migration applied on a fresh database by test global setup |
+| Foundation | Local embedded PostgreSQL script | Implemented | `scripts/dev-db.mjs`, run manually |
+| Auth | Register (candidate), login, refresh, logout, me, bcrypt, JWT | Verified | `server/test/auth.test.ts` |
+| Auth | RBAC for four roles | Verified | `server/test/rbac.test.ts` |
+| Auth | Company scoping on users, memberships, audit logs | Verified | `server/test/rbac.test.ts` |
+| Security | helmet, rate limiting, error handler | Verified | `server/test/auth.test.ts` |
+| Platform | `/api/v1/health` with DB check | Verified | `server/test/auth.test.ts` |
+| Platform | Idempotent seed with fallback question bank | Verified | `server/test/seed.test.ts` |
+| Audit | Audit log writes and listing | Verified | `server/test/auth.test.ts`, `server/test/rbac.test.ts` |
+| HR | Vacancies, interview templates | Planned | |
+| Interview | Text and code interview flow, adaptive difficulty | Planned | |
+| AI | Gemini interviewer, DeepSeek evaluator behind AIProviderManager | Planned | No keys available, only mocked tests will be possible |
+| Reports | Report, human review, PDF export, notifications | Planned | |
+| Frontend | React + Vite Uzbek UI | Planned | |
+| Deploy | Render config (`render.yaml`) | Planned | |
+| Voice, camera | Gemini Live, Deepgram, ElevenLabs, camera | Planned | Later phase, not available |
+| Data retention | Per-company `dataRetentionDays` stored | Implemented | Column exists, no purge job yet |
