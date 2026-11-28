@@ -10,7 +10,7 @@
     "db:migrate": "prisma migrate deploy",
     "db:seed": "npm run seed -w server",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
-    "test": "npm run test -w server",
+    "test": "npm run test -w server && npm run test -w web",
     "build": "prisma generate && npm run build -w server && npm run build -w web",
     "start": "prisma migrate deploy && node server/dist/index.js",
     "dev": "npm run dev -w server"

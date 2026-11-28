@@ -6,7 +6,7 @@ Status: foundation only (monorepo, database schema, auth, RBAC, seed). See [TASK
 
 ## Stack
 
-Node.js, Express, TypeScript, PostgreSQL, Prisma, Zod, Vitest. The React + Vite frontend is not built yet (`web/` holds a placeholder build step).
+Node.js, Express, TypeScript, PostgreSQL, Prisma, Zod, Vitest. Frontend: React, Vite, TypeScript and Tailwind in `web/`, UI in Uzbek (Latin). The server serves the built `web/dist` with an SPA fallback, so one process serves both the API and the UI at `/`.
 
 ## Requirements
 
@@ -30,10 +30,11 @@ npm run dev                 # API on PORT (default 3000)
 | Script | What it does |
 | --- | --- |
 | `npm run dev` | Start the API with file watching (loads `.env` if present) |
+| `npm run dev -w web` | Vite dev server for the UI, proxies `/api` to `localhost:3000` |
 | `npm run build` | Generate Prisma client, compile the server, build `web/` |
 | `npm start` | Apply migrations, then run `server/dist/index.js` |
 | `npm run typecheck` | Type-check server and web |
-| `npm test` | Run server tests (Vitest + supertest, real PostgreSQL) |
+| `npm test` | Run server tests (Vitest + supertest on PGlite) and then web component tests (Vitest + Testing Library) |
 | `npm run db:dev` | Start the local embedded PostgreSQL |
 | `npm run db:generate` | Generate the Prisma client |
 | `npm run db:migrate` | `prisma migrate deploy` |
@@ -73,4 +74,4 @@ Roles: `CANDIDATE`, `HR_MANAGER`, `TECH_LEAD`, `ADMIN`. All data is scoped to th
 
 ## Database
 
-Schema in `prisma/schema.prisma`, migrations in `prisma/migrations`. It already covers all planned entities (vacancies, interviews, questions, answers, evaluations, reports, human reviews, notifications, audit log). The frontend is not built yet.
+Schema in `prisma/schema.prisma`, migrations in `prisma/migrations`. It already covers all planned entities (vacancies, interviews, questions, answers, evaluations, reports, human reviews, notifications, audit log).

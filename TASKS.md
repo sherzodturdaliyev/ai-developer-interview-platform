@@ -20,7 +20,9 @@ Statuses: Planned, In progress, Implemented, Verified. "Verified" requires passi
 | Interview | Text and code interview flow, adaptive difficulty, evaluation retry | Verified | Mocked AI: `server/test/interview-flow.mocked.test.ts` |
 | AI | Gemini interviewer, DeepSeek evaluator behind AIProviderManager | Implemented | Verified with mocked HTTP only. Live tests in `server/test/ai-providers.live.test.ts` skip without keys and have not been run |
 | Reports | Report, human review, PDF export, notifications, analytics, membership roles | Verified | `server/test/interview-flow.mocked.test.ts` |
-| Frontend | React + Vite Uzbek UI | Planned | |
+| Frontend | React + Vite + Tailwind Uzbek UI: landing, login/register, candidate dashboard, interview room (text/code editor, timer, question counter, AI-unavailable state), staff dashboard, vacancies, candidates, interview config, reports with human review and PDF download, admin roles, audit log, analytics, notifications | Verified | Component tests in `web/src/test/app.test.tsx` (mocked fetch). `npm run build` succeeds |
+| Frontend | Express serves `web/dist` with SPA fallback | Verified | Server started and `/`, `/reports/abc` and `/assets/*.js` fetched with curl |
+| Frontend | 360px layout without horizontal scroll | Implemented | Built with responsive Tailwind classes. Not checked in a real browser (none available in the sandbox) |
 | Deploy | Render config (`render.yaml`) | Planned | |
-| Voice, camera | Gemini Live, Deepgram, ElevenLabs, camera | Planned | Later phase, not available |
+| Voice, camera | Gemini Live, Deepgram, ElevenLabs, camera | Planned | Later phase. The UI only shows the text "Rejalashtirilgan", with no buttons |
 | Data retention | Per-company `dataRetentionDays` stored | Implemented | Column exists, no purge job yet |
