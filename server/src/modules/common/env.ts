@@ -33,6 +33,18 @@ const schema = z.object({
   AI_RETRY_DELAY_MS: z.coerce.number().int().min(0).default(500),
   DEEPGRAM_API_KEY: optionalString,
   ELEVENLABS_API_KEY: optionalString,
+  // Comma-separated origins allowed for cross-origin API calls. Empty means same-origin only.
+  CORS_ORIGINS: z
+    .string()
+    .optional()
+    .transform((v) =>
+      (v ?? "")
+        .split(",")
+        .map((o) => o.trim().replace(/\/+$/, ""))
+        .filter(Boolean),
+    ),
+  // When "true", the idempotent seed runs at server start (demo data).
+  SEED_ON_START: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
   RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(20),
 });

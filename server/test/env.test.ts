@@ -42,3 +42,14 @@ describe("env validation", () => {
     expect(() => parseEnv({ ...valid, DATABASE_URL: "mysql://x" })).toThrow(/postgresql/);
   });
 });
+
+describe("deployment env", () => {
+  it("parses CORS_ORIGINS and SEED_ON_START", () => {
+    const env = parseEnv({ ...valid, CORS_ORIGINS: "https://a.example/, https://b.example", SEED_ON_START: "true" });
+    expect(env.CORS_ORIGINS).toEqual(["https://a.example", "https://b.example"]);
+    expect(env.SEED_ON_START).toBe(true);
+    const def = parseEnv(valid);
+    expect(def.CORS_ORIGINS).toEqual([]);
+    expect(def.SEED_ON_START).toBe(false);
+  });
+});

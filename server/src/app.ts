@@ -34,6 +34,24 @@ export interface AppOptions {
   fetchImpl?: FetchLike;
 }
 
+/** Allows cross-origin calls only from listed origins. The UI is served from the same origin, so the list is normally empty. */
+export function corsAllowlist(allowed: string[]): express.RequestHandler {
+  return (req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && allowed.includes(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,PATCH,PUT,DELETE,OPTIONS");
+      if (req.method === "OPTIONS") {
+        res.sendStatus(204);
+        return;
+      }
+    }
+    next();
+  };
+}
+
 const limiterMessage = { error: { code: "RATE_LIMITED", message: "Juda ko'p so'rov. Keyinroq urinib ko'ring." } };
 
 export function createApp({ env, db, webDist, fetchImpl }: AppOptions): Express {
@@ -42,6 +60,7 @@ export function createApp({ env, db, webDist, fetchImpl }: AppOptions): Express 
   app.set("trust proxy", 1);
   app.disable("x-powered-by");
   app.use(helmet());
+  app.use("/api/v1", corsAllowlist(env.CORS_ORIGINS));
   app.use(express.json({ limit: "256kb" }));
 
   const api = express.Router();

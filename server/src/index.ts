@@ -16,6 +16,10 @@ try {
 }
 
 const db = createDb(env.DATABASE_URL);
+if (env.SEED_ON_START) {
+  const { runSeed } = await import("./seed.js");
+  await runSeed(db, { env: process.env });
+}
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = createApp({ env, db, webDist: path.resolve(here, "../../web/dist") });
 

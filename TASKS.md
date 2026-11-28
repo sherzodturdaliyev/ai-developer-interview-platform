@@ -23,6 +23,8 @@ Statuses: Planned, In progress, Implemented, Verified. "Verified" requires passi
 | Frontend | React + Vite + Tailwind Uzbek UI: landing, login/register, candidate dashboard, interview room (text/code editor, timer, question counter, AI-unavailable state), staff dashboard, vacancies, candidates, interview config, reports with human review and PDF download, admin roles, audit log, analytics, notifications | Verified | Component tests in `web/src/test/app.test.tsx` (mocked fetch). `npm run build` succeeds |
 | Frontend | Express serves `web/dist` with SPA fallback | Verified | Server started and `/`, `/reports/abc` and `/assets/*.js` fetched with curl |
 | Frontend | 360px layout without horizontal scroll | Implemented | Built with responsive Tailwind classes. Not checked in a real browser (none available in the sandbox) |
-| Deploy | Render config (`render.yaml`), free web service and free PostgreSQL only | Planned | |
+| Deploy | Render config (`render.yaml`), free web service and free PostgreSQL only | Implemented | Not deployed to Render from here. Blueprint not validated by Render |
+| Deploy | Production smoke test: built server, migrate deploy, seed on start, health, register, login | Verified | Run locally against PGlite socket (NODE_ENV=production) |
+| Deploy | `CORS_ORIGINS` allowlist, `SEED_ON_START` flag | Verified | `server/test/cors.test.ts`, `server/test/env.test.ts` |
 | Voice, camera | Gemini Live, Deepgram, ElevenLabs, camera | Planned | Later phase. The UI only shows the text "Rejalashtirilgan", with no buttons |
 | Data retention | Per-company `dataRetentionDays` stored | Implemented | Column exists, no purge job yet |

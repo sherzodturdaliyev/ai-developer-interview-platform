@@ -1,0 +1,53 @@
+# Render Blueprint. Free plans only: one free web service and one free PostgreSQL database.
+# Secrets are never stored here. GEMINI_API_KEY is entered in the Render dashboard (sync: false).
+databases:
+  - name: interview-db
+    plan: free
+    databaseName: interview
+    user: interview
+
+services:
+  - type: web
+    name: ai-developer-interview
+    runtime: node
+    plan: free
+    # Install devDependencies too (TypeScript, Vite build tooling) even when NODE_ENV=production.
+    buildCommand: npm ci --include=dev && npm run build
+    # Free plan has no preDeployCommand, so migrations run at start.
+    startCommand: npm start
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: 22
+      - key: DATABASE_URL
+        fromDatabase:
+          name: interview-db
+          property: connectionString
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: AI_INTERVIEW_PROVIDER
+        value: gemini
+      - key: AI_EVALUATION_PROVIDER
+        value: gemini
+      # Same-origin deployment: leave empty. Add origins (comma-separated) only for a separate frontend.
+      - key: CORS_ORIGINS
+        value: ""
+      # Demo data. Set SEED_ON_START=true and the DEMO_*_PASSWORD values in the dashboard to create demo users.
+      - key: SEED_ON_START
+        value: "false"
+      - key: DEMO_ADMIN_PASSWORD
+        sync: false
+      - key: DEMO_HR_PASSWORD
+        sync: false
+      - key: DEMO_TECH_PASSWORD
+        sync: false
+      - key: DEMO_CANDIDATE_PASSWORD
+        sync: false
