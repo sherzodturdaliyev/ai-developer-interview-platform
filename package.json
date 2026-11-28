@@ -1,0 +1,28 @@
+{
+  "name": "ai-developer-interview-platform",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": ["server", "web"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "db:dev": "node scripts/dev-db.mjs",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate deploy",
+    "ai:check": "npm run ai:check -w server",
+    "db:seed": "npm run seed -w server",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
+    "test": "npm run test -w server && npm run test -w web",
+    "build": "prisma generate && npm run build -w server && npm run build -w web",
+    "start": "prisma migrate deploy && node server/dist/index.js",
+    "dev": "npm run dev -w server"
+  },
+  "prisma": { "schema": "prisma/schema.prisma" },
+  "devDependencies": {
+    "embedded-postgres": "^18.0.0-beta.15",
+    "typescript": "^5.6.0"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.0.0",
+    "prisma": "^6.0.0"
+  }
+}
