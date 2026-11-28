@@ -25,3 +25,14 @@ export const SECTION: Record<string, string> = { PROGRAMMING: "Dasturlash", ALGO
 export const DECISION: Record<string, string> = { RECOMMEND: "Tavsiya etiladi", HOLD: "Kutib turish", NOT_RECOMMEND: "Tavsiya etilmaydi" };
 
 export const fmtDate = (s?: string | null) => (s ? new Date(s).toLocaleString("uz-UZ", { dateStyle: "medium", timeStyle: "short" }) : "-");
+
+export const PROCTORING_TYPE: Record<string, string> = {
+  EXTRA_PERSON: "Kadrda boshqa odam",
+  PHONE_VISIBLE: "Telefon ko'rindi",
+  CANDIDATE_ABSENT: "Nomzod kadrda yo'q",
+  CAMERA_BLOCKED: "Kamera to'silgan",
+  CAMERA_LOST: "Kamera uzildi",
+  TAB_HIDDEN: "Oyna yashirildi",
+  PROCTORING_UNAVAILABLE: "AI tekshiruvi mavjud emas edi",
+};
+export const REVIEW_STATE: Record<string, string> = { OPEN: "Ko'rilmagan", DISMISSED: "Rad etilgan belgi", CONFIRMED: "Tasdiqlangan" };

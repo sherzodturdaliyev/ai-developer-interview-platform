@@ -4,7 +4,8 @@ import { api, ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useAsync } from "../lib/useAsync";
 import { DECISION, EVAL_STATUS, LEVEL, REPORT_STATUS, SECTION, fmtDate } from "../lib/labels";
-import { Badge, Button, Card, ErrorBox, Field, PlannedNote, Select, Spinner, Table, Textarea } from "../ui";
+import { ProctoringReview } from "../components/ProctoringReview";
+import { Badge, Button, Card, ErrorBox, Field, Select, Spinner, Table, Textarea } from "../ui";
 
 interface ReportRow {
   id: string;
@@ -58,7 +59,7 @@ export function ReportDetail() {
   const { id = "" } = useParams();
   const { user } = useAuth();
   const staff = user?.role !== "CANDIDATE";
-  const { data, error, loading, reload } = useAsync(() => api.get<{ report: Report }>(`/reports/${id}`), [id]);
+  const { data, error, loading, reload } = useAsync(() => api.get<{ report: Report; proctoring?: unknown }>(`/reports/${id}`), [id]);
   const detail = useAsync(async () => (staff && data ? api.get<Detail>(`/interviews/${data.report.interview.id}`) : null), [staff, data?.report.interview.id]);
   const [actionError, setActionError] = useState<ApiError | Error | null>(null);
   const [busy, setBusy] = useState(false);
@@ -171,6 +172,8 @@ export function ReportDetail() {
         </Card>
       )}
 
+      {staff && data.proctoring !== undefined && <ProctoringReview interviewId={r.interview.id} />}
+
       <Card title="Inson xulosalari">
         {r.reviews.length === 0 && <p className="text-sm text-slate-500">Hozircha xulosa yo'q.</p>}
         <ul className="space-y-2">
@@ -185,7 +188,6 @@ export function ReportDetail() {
       </Card>
 
       {(user?.role === "HR_MANAGER" || user?.role === "TECH_LEAD") && <ReviewForm reportId={id} role={user.role} onDone={reload} />}
-      <PlannedNote />
     </>
   );
 }

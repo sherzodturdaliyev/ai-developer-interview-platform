@@ -2,7 +2,7 @@
 
 SaaS platform for IT companies: adaptive technical interviews with AI-assisted evaluation and human review. AI scores are advisory only. The platform makes no automatic hiring decision. Candidate code is never executed.
 
-Status: backend, Uzbek UI and Render deployment config are implemented. The service is deployed on Render (free plan) and the main flow was verified live with Gemini (`gemini-3.5-flash`) on 2026-11-28. See [TASKS.md](TASKS.md) for what is implemented and what is planned.
+Status: backend, Uzbek UI (including the camera, recording and voice room) and Render deployment config are implemented. The service is deployed on Render (free plan) and the main flow was verified live with Gemini (`gemini-3.5-flash`) on 2026-11-28. See [TASKS.md](TASKS.md) for what is implemented and what is planned.
 
 ## Voice, camera and proctoring (owner decision)
 
@@ -17,7 +17,46 @@ Constraints that stay in force: AI output is advisory. Proctoring flags are evid
 
 Storage: Render free has an ephemeral file system and a 1 GB Postgres, so video chunks go to S3-compatible storage (for example Cloudflare R2 free tier) when `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` are all set (`S3_REGION`, `S3_FORCE_PATH_STYLE` optional). Otherwise chunks are stored in Postgres (`bytea`) with limits: `RECORDING_MAX_MB` (default 40 per interview), `RECORDING_VIDEO_BITRATE` (hint for the browser recorder, default 400000), `RECORDING_RETENTION_DAYS` (default 14). Expired recordings are purged at startup and every `RECORDING_PURGE_INTERVAL_MIN` minutes. `GET /recordings/config` shows the active backend and limits. Proctoring is tuned by `PROCTORING_MODEL` (defaults to `GEMINI_MODEL`), `PROCTORING_MAX_FRAMES` (default 60 per interview), `PROCTORING_MIN_INTERVAL_SEC` (default 15) and `PROCTORING_MIN_CONFIDENCE` (default 0.7). Frame counters live in server memory, so they restart with the process.
 
-Status: the backend is implemented and tested with mocked Gemini, PGlite and a fake S3 client. It has not been run against live Gemini, a real camera or a real S3 service. The browser side is a separate phase (see TASKS.md).
+### Browser side (candidate room and reviewer view)
+
+- Before the interview starts, the candidate sees the consent text from `GET /recordings/config`, the retention period, who sees the video and the right to stop and contact HR. The Start button stays disabled until the checkbox is ticked and the browser has granted camera and microphone. Consent is posted, then `/start` is called. If the camera is denied or the browser has no camera or `MediaRecorder` support, a blocking message with instructions is shown. There is no bypass.
+- During the interview the camera is recorded with `MediaRecorder` (VP9, then VP8, then plain WebM, then MP4 for Safari, chosen with `isTypeSupported`) in 5 second chunks, uploaded one at a time with retry. A REC indicator and the upload status are visible. When the size limit is near, recording stops gracefully and the interview continues. If the camera track ends, a `CAMERA_LOST` event is sent and the questions are hidden until the camera is back. Hiding the tab sends `TAB_HIDDEN`.
+- Every 15 seconds (or `PROCTORING_MIN_INTERVAL_SEC` if larger) one frame (max 640 px wide, JPEG quality 0.6) is sent for AI checking. The candidate only sees "Kamera tekshiruvi faol" or "Tekshiruv mavjud emas". Proctoring failures never block answering.
+- Each question is spoken: server text to speech first, then the browser `speechSynthesis` (uz, ru or en voice if present), otherwise a text-only notice. The candidate answers by voice with a separate audio-only recorder per answer. The server transcribes it and the text goes into the answer box, where the candidate edits it before sending. If server transcription fails and the browser has the Web Speech API (Chrome, Edge, Safari; not Firefox), a live browser dictation button is offered. Typing always works. A page reload during the interview restarts the recorder with a new container header, so the video may then need a player that tolerates concatenated WebM files.
+- Reviewers (HR, tech lead, admin) see "Video yozuv va AI belgilari" on the report page: the recording (loaded with the auth token as a blob, so the whole file is downloaded to the browser first), the flag list with type, time, confidence, snapshot thumbnail, a button that seeks the video, and Dismiss or Confirm buttons. The banner reads "AI belgilari tavsiya xarakterida, qaror insonda." Candidates never see flags.
+
+### Owner configuration (Render)
+
+Set these environment variables on the Render service. Nothing is required except the existing `GEMINI_API_KEY`; the rest have defaults.
+
+| Variable | Purpose |
+| --- | --- |
+| `GEMINI_API_KEY` | Existing key, used for questions, evaluation, speech to text, text to speech and proctoring |
+| `GEMINI_TTS_MODEL` | Optional, default `gemini-3.1-flash-tts-preview` |
+| `PROCTORING_MODEL` | Optional vision model, defaults to `GEMINI_MODEL` |
+| `PROCTORING_MAX_FRAMES` | Frames analyzed per interview (default 60), protects the free Gemini quota |
+| `RECORDING_MAX_MB` | Max recording size per interview (default 40) |
+| `RECORDING_RETENTION_DAYS` | Days before recordings are purged (default 14) |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_REGION` | Cloudflare R2 (or other S3-compatible) storage. Set all four of the first ones to leave Postgres storage |
+
+Honest limits: without S3 the video is stored in the free 1 GB Postgres, shared with everything else. Render free has an ephemeral disk, so the disk is not used. The default 400 kbps bitrate gives roughly 3 MB per minute, so the default 40 MB cap is reached after about 13 minutes of a 30 minute interview and recording then stops (raise `RECORDING_MAX_MB` with R2). The reviewer player downloads the whole file, and the server reads the whole recording into memory to serve it, which matters on Render's 512 MB. The free Gemini quota limits how many interviews can be proctored: one frame per 15 seconds is roughly 120 requests per 30 minute interview before `PROCTORING_MAX_FRAMES` cuts it off at 60. Browsers only allow the camera on HTTPS or localhost. Render serves HTTPS.
+
+### Verification status
+
+Verified by automated tests (mocked fetch, fake `MediaRecorder` and camera, PGlite): consent and camera gate, camera denied block, voice fallback notice, transcript in an editable textarea, proctoring failure not blocking answers, reviewer flag list and dismiss call, and the backend in `server/test/recording-proctoring.mocked.test.ts`.
+
+Not verified: a real browser, a real camera and microphone, live Gemini audio, text to speech and vision, R2 upload, Render memory and bandwidth, Safari and Firefox behavior, and the 360px layout of the new screens.
+
+Manual checklist for the owner on the deployed site (HTTPS):
+
+1. Open an assigned interview in Chrome. Start must stay disabled until you tick consent and allow the camera.
+2. Block the camera in the browser and reload. The block message must appear and Start must stay disabled.
+3. Start the interview. Check the REC indicator, and that questions are spoken (server voice or browser voice).
+4. Answer with the microphone. The transcript must appear in the box and be editable.
+5. Hold a phone in view or bring a second person into view for a minute. Check for flags later.
+6. Complete the interview. As HR open the report, load the video, seek from a flag, dismiss and confirm flags.
+7. Repeat once in Safari and once in Firefox and note which fallbacks show.
+8. Watch Render memory while a reviewer loads a long video.
 
 ## Stack
 

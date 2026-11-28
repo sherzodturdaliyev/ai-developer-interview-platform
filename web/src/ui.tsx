@@ -80,12 +80,6 @@ export function ErrorBox({ error, onRetry }: { error: ApiError | Error | string 
   );
 }
 
-export const PlannedNote = ({ children = "Ovoz va kamera" }: { children?: string }) => (
-  <p className="text-sm text-slate-500">
-    {children}: <span className="font-medium">Rejalashtirilgan</span>
-  </p>
-);
-
 export function Table({ head, rows, empty = "Ma'lumot yo'q" }: { head: string[]; rows: ReactNode[][]; empty?: string }) {
   if (rows.length === 0) return <p className="py-4 text-sm text-slate-500">{empty}</p>;
   return (

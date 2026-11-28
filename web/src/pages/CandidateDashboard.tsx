@@ -3,7 +3,7 @@ import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useAsync } from "../lib/useAsync";
 import { INTERVIEW_STATUS, LEVEL, fmtDate } from "../lib/labels";
-import { Badge, Card, ErrorBox, PlannedNote, Spinner } from "../ui";
+import { Badge, Card, ErrorBox, Spinner } from "../ui";
 
 interface Item {
   id: string;
@@ -52,7 +52,6 @@ export function CandidateDashboard() {
           ))}
         </ul>
       </Card>
-      <PlannedNote>Ovozli va kamerali intervyu</PlannedNote>
     </>
   );
 }

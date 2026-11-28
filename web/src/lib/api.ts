@@ -19,6 +19,9 @@ export class ApiError extends Error {
   get isAiNotConfigured() {
     return this.code === "AI_NOT_CONFIGURED";
   }
+  get isConsentRequired() {
+    return this.code === "CONSENT_REQUIRED";
+  }
   get isAiUnavailable() {
     return this.code === "AI_UNAVAILABLE";
   }
@@ -128,6 +131,12 @@ export const api = {
   publicPost: <T>(p: string, body: unknown) => json<T>(p, { method: "POST", json: body }, false),
   async blob(p: string): Promise<Blob> {
     return (await request(p)).blob();
+  },
+  // Raw binary upload (video chunks, JPEG frames, audio). Returns the JSON reply.
+  postRaw: <T>(p: string, body: Blob, contentType: string) => json<T>(p, { method: "POST", body, headers: { "content-type": contentType } }),
+  // JSON request that answers with binary data (spoken question audio).
+  async postBlob(p: string, body: unknown): Promise<Blob> {
+    return (await request(p, { method: "POST", json: body })).blob();
   },
 };
 

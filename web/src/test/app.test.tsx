@@ -2,19 +2,20 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, sessionStore } from "../lib/api";
-import { loginAs, mockFetch, renderApp } from "./helpers";
+import { loginAs, mockFetch, renderApp, mockMedia } from "./helpers";
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  Reflect.deleteProperty(navigator, "mediaDevices");
   sessionStore.set(null);
 });
 
 describe("landing", () => {
-  it("shows voice and camera only as planned text, without buttons for them", () => {
+  it("states that the camera is mandatory and no longer shows voice and camera as planned", () => {
     mockFetch(() => undefined);
     renderApp("/");
-    expect(screen.getByText("Rejalashtirilgan")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /ovoz|kamera|mikrofon/i })).toBeNull();
+    expect(screen.queryByText("Rejalashtirilgan")).toBeNull();
+    expect(screen.getByText(/kamera majburiy/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Kirish" })).toBeInTheDocument();
   });
 });
@@ -93,7 +94,10 @@ describe("api client", () => {
   });
 });
 
+const enableCamera = async () => userEvent.click(await screen.findByRole("button", { name: /ruxsat berish|qayta yoqish/i }));
+
 describe("interview room", () => {
+  const recConfig = { storage: "postgres", maxMb: 50, videoBitrate: 250000, retentionDays: 30, consentVersion: "v1", consentText: "Rozilik matni", proctoring: { minIntervalSec: 15, maxFrames: 30 } };
   const interview = { id: "i1", status: "IN_PROGRESS", durationMinutes: 30, maxQuestions: 5, startedAt: new Date().toISOString() };
   const question = { id: "q1", position: 2, prompt: "Closure nima?", type: "PROGRAMMING", topics: [], difficulty: 2, source: "AI_GENERATED", totalQuestions: 5 };
 
@@ -102,13 +106,15 @@ describe("interview room", () => {
     const calls = mockFetch((url, init) => {
       if (url.endsWith("/interviews/i1") && !init.method) return { body: { interview, questions: [] } };
       if (url.includes("/questions/next")) return { body: { done: false, question } };
+      if (url.endsWith("/recordings/config")) return { body: recConfig };
       if (url.endsWith("/answers")) return { status: 201, body: { answerId: "a1", evaluationStatus: "PENDING" } };
     });
+    mockMedia();
     renderApp("/interviews/i1");
+    await enableCamera();
     expect(await screen.findByText("Savol 2 / 5")).toBeInTheDocument();
     expect(screen.getByRole("timer")).toHaveTextContent(/^\d\d:\d\d$/);
     expect(screen.getByText("Closure nima?")).toBeInTheDocument();
-    expect(screen.getByText("Ovoz va kamera:", { exact: false })).toHaveTextContent("Rejalashtirilgan");
     await userEvent.type(screen.getByLabelText("Javobingiz"), "const x = 1;");
     await userEvent.click(screen.getByRole("button", { name: "Javobni yuborish" }));
     await waitFor(() => expect(calls.some((c) => c.url.endsWith("/answers"))).toBe(true));
@@ -123,7 +129,9 @@ describe("interview room", () => {
       if (url.includes("/questions/next?source=bank")) return { body: { done: false, question: { ...question, source: "BANK" } } };
       if (url.includes("/questions/next")) return { status: 503, body: { error: { code: "AI_NOT_CONFIGURED", message: "AI kaliti sozlanmagan." } } };
     });
+    mockMedia();
     renderApp("/interviews/i1");
+    await enableCamera();
     expect(await screen.findByText("AI kaliti sozlanmagan")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Zaxira bankdan savol olish" }));
     expect(await screen.findByText("Zaxira bankdan (AI emas)")).toBeInTheDocument();
@@ -136,6 +144,7 @@ describe("interview room", () => {
       if (url.includes("/questions/next")) return { body: { done: true, reason: "limit" } };
       if (url.endsWith("/complete")) return { body: { status: "COMPLETED" } };
     });
+    mockMedia();
     renderApp("/interviews/i1");
     await userEvent.click(await screen.findByRole("button", { name: "Intervyuni yakunlash" }));
     expect(await screen.findByText("Intervyu yakunlandi")).toBeInTheDocument();
