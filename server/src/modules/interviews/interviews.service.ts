@@ -1,6 +1,7 @@
 import { Prisma, type Interview, type Level } from "@prisma/client";
 import type { Db } from "../common/db.js";
 import { AppError, conflict, notFound } from "../common/errors.js";
+import { AIError } from "../ai/errors.js";
 import type { AIProviderManager } from "../ai/providers.js";
 import { clampDifficulty, runEvaluation } from "../evaluations/evaluations.service.js";
 import { templateSectionsSchema } from "../vacancies/templates.routes.js";
@@ -108,6 +109,15 @@ export async function nextQuestion(db: Db, ai: AIProviderManager, interview: Int
   let data: { prompt: string; rubric: Prisma.InputJsonValue; difficulty: number; maxScore: number; questionId: string };
 
   if (useBank) {
+    // The fixed public bank is a fallback for when AI is not configured, not a candidate choice.
+    let aiAvailable = true;
+    try {
+      ai.interviewer();
+    } catch (err) {
+      if (err instanceof AIError && err.kind === "NOT_CONFIGURED") aiAvailable = false;
+      else throw err;
+    }
+    if (aiAvailable) throw conflict("Zaxira banki faqat AI sozlanmagan bo'lsa ishlatiladi");
     const askedIds = asked.map((q) => q.questionId).filter((x): x is string => !!x);
     const candidates = await db.question.findMany({
       where: { source: "BANK", type: section.type, OR: [{ companyId: null }, { companyId: interview.companyId }], id: { notIn: askedIds } },
@@ -171,18 +181,26 @@ export async function submitAnswer(
   const question = await db.interviewQuestion.findFirst({ where: { id: input.interviewQuestionId, interviewId: interview.id }, include: { answer: true } });
   if (!question) throw notFound("Savol topilmadi");
   if (question.answer) throw conflict("Bu savolga javob allaqachon berilgan");
+  if (isTimeUp(interview)) throw conflict("Intervyu vaqti tugagan. Intervyuni yakunlang");
 
   // 1. Persist the answer first. It must survive any AI failure.
-  const answer = await db.answer.create({
-    data: {
-      interviewQuestionId: question.id,
-      content: input.content,
-      format: input.format,
-      language: input.format === "CODE" ? (input.language ?? null) : null,
-      evaluations: { create: { status: "PENDING" } },
-    },
-    include: { evaluations: true },
-  });
+  let answer;
+  try {
+    answer = await db.answer.create({
+      data: {
+        interviewQuestionId: question.id,
+        content: input.content,
+        format: input.format,
+        language: input.format === "CODE" ? (input.language ?? null) : null,
+        evaluations: { create: { status: "PENDING" } },
+      },
+      include: { evaluations: true },
+    });
+  } catch (err) {
+    // Concurrent double submit: the unique interviewQuestionId rejects the second one.
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") throw conflict("Bu savolga javob allaqachon berilgan");
+    throw err;
+  }
 
   // 2. Evaluate. Candidate code is only sent as text to the evaluator, never executed.
   const result = await runEvaluation(db, ai, answer.evaluations[0]!.id);

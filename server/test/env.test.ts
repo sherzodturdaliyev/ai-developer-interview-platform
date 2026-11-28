@@ -53,3 +53,15 @@ describe("deployment env", () => {
     expect(def.SEED_ON_START).toBe(false);
   });
 });
+
+describe("secret validation", () => {
+  it("requires different access and refresh secrets", () => {
+    expect(() => parseEnv({ ...valid, JWT_REFRESH_SECRET: valid.JWT_ACCESS_SECRET })).toThrow(/must differ/);
+  });
+
+  it("rejects the .env.example placeholders in production only", () => {
+    const placeholder = { ...valid, JWT_ACCESS_SECRET: "change-me-access-secret-at-least-32-chars", JWT_REFRESH_SECRET: "change-me-refresh-secret-at-least-32-chars" };
+    expect(() => parseEnv({ ...placeholder, NODE_ENV: "production" })).toThrow(/placeholder/);
+    expect(parseEnv({ ...placeholder, NODE_ENV: "development" }).NODE_ENV).toBe("development");
+  });
+});

@@ -28,3 +28,5 @@ Statuses: Planned, In progress, Implemented, Verified. "Verified" requires passi
 | Deploy | `CORS_ORIGINS` allowlist, `SEED_ON_START` flag | Verified | `server/test/cors.test.ts`, `server/test/env.test.ts` |
 | Voice, camera | Gemini Live, Deepgram, ElevenLabs, camera | Planned | Later phase. The UI only shows the text "Rejalashtirilgan", with no buttons |
 | Data retention | Per-company `dataRetentionDays` stored | Implemented | Column exists, no purge job yet |
+| Review fixes | Prompt fence escape closed, narrative reset on rebuild, placeholder JWT secrets rejected in production, Retry-After honored, late answers rejected (409), double submit gives 409, bank only without AI key, missing report recreated on staff retry | Verified | `server/test/interview-flow.mocked.test.ts` (review fixes), `server/test/env.test.ts`, `server/test/ai-http.test.ts` |
+| Review | Not fixed: open self-registration, tokens in `localStorage`, `embedded-postgres` installed on the Render build (needs a lockfile change that requires network), reviewed report keeps `REVIEWED` after rebuild, `prisma migrate diff` drift check | Planned | Documented in README as trade-offs |

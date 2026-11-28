@@ -85,9 +85,10 @@ export async function buildReport(db: Db, ai: AIProviderManager, interviewId: st
   if (notScored > 0) limitations.push(`${notScored} ta javob AI tomonidan baholanmagan (kutilmoqda yoki xato). Qayta baholash yoki qo'lda ko'rib chiqish kerak.`);
   if (needsReview > 0) limitations.push(`${needsReview} ta baho inson tekshiruvini talab qiladi.`);
 
-  let narrative: string | null = interview.report?.narrative ?? null;
-  let provider: string | null = interview.report?.provider ?? null;
-  let model: string | null = interview.report?.model ?? null;
+  // A narrative describes one specific score set. Never carry an old one over to recomputed scores.
+  let narrative: string | null = null;
+  let provider: string | null = null;
+  let model: string | null = null;
   if (overallScore === null) {
     limitations.push("Hech bir javob baholanmagani uchun AI tavsifi yaratilmadi.");
   } else {
@@ -127,7 +128,11 @@ export async function buildReport(db: Db, ai: AIProviderManager, interviewId: st
 
 export async function rebuildReportIfExists(db: Db, ai: AIProviderManager, interviewId: string) {
   const existing = await db.interviewReport.findUnique({ where: { interviewId }, select: { id: true, status: true } });
-  if (!existing) return null;
+  if (!existing) {
+    // A completed interview whose report build failed earlier gets its missing report here.
+    const interview = await db.interview.findUnique({ where: { id: interviewId }, select: { status: true } });
+    return interview?.status === "COMPLETED" ? buildReport(db, ai, interviewId) : null;
+  }
   const report = await buildReport(db, ai, interviewId);
   // A refreshed report that was already reviewed keeps its REVIEWED status.
   if (existing.status === "REVIEWED") return db.interviewReport.update({ where: { id: report.id }, data: { status: "REVIEWED" } });

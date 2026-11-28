@@ -36,7 +36,7 @@ const SAFETY_RULES = [
   "Faqat so'ralgan JSON obyektini qaytar, boshqa matn yozma.",
 ].join("\n");
 
-const fence = (label: string, text: string) => `<<<${label}\n${text.replaceAll("<<<", "< < <")}\n${label}>>>`;
+const fence = (label: string, text: string) => `<<<${label}\n${text.replaceAll("<<<", "< < <").replaceAll(">>>", "> > >")}\n${label}>>>`;
 
 /** Evaluation prompts are provider independent: Gemini and DeepSeek receive exactly the same text. */
 export function buildEvaluationPrompts(input: EvaluationInput): { system: string; user: string } {

@@ -10,7 +10,16 @@ export interface CallOptions {
   retryDelayMs: number;
 }
 
+export const MAX_RETRY_AFTER_MS = 5000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Honors a numeric Retry-After header, capped so a request is never held open for long. */
+export function parseRetryAfter(value: string | null): number | null {
+  if (!value) return null;
+  const seconds = Number(value);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  return Math.min(seconds * 1000, MAX_RETRY_AFTER_MS);
+}
 
 function extractJson(text: string): unknown {
   const trimmed = text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
@@ -30,8 +39,10 @@ export async function callJson<T>(
   schema: ZodType<T, ZodTypeDef, unknown>,
 ): Promise<T> {
   let lastError = "unknown";
+  let retryAfterMs: number | null = null;
   for (let attempt = 0; attempt <= opts.maxRetries; attempt++) {
-    if (attempt > 0 && opts.retryDelayMs > 0) await sleep(opts.retryDelayMs * attempt);
+    if (attempt > 0 && opts.retryDelayMs > 0) await sleep(retryAfterMs ?? opts.retryDelayMs * attempt);
+    retryAfterMs = null;
     const { url, init } = request();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), opts.timeoutMs);
@@ -39,7 +50,10 @@ export async function callJson<T>(
       const res = await fetchImpl(url, { ...init, signal: controller.signal });
       if (!res.ok) {
         lastError = `HTTP ${res.status}`;
-        if (res.status === 429 || res.status >= 500) continue;
+        if (res.status === 429 || res.status >= 500) {
+          retryAfterMs = parseRetryAfter(res.headers.get("retry-after"));
+          continue;
+        }
         throw new AIError("UNAVAILABLE", opts.provider, lastError);
       }
       const body: unknown = await res.json();

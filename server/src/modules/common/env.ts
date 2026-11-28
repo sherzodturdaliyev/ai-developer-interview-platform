@@ -5,6 +5,8 @@ const optionalString = z
   .optional()
   .transform((v) => (v && v.trim() !== "" ? v : undefined));
 
+const isPlaceholder = (v: string) => /^change-?me/i.test(v);
+
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -47,6 +49,15 @@ const schema = z.object({
   SEED_ON_START: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
   RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(20),
+}).superRefine((env, ctx) => {
+  if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
+    ctx.addIssue({ code: "custom", path: ["JWT_REFRESH_SECRET"], message: "JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET" });
+  }
+  if (env.NODE_ENV === "production") {
+    for (const key of ["JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET"] as const) {
+      if (isPlaceholder(env[key])) ctx.addIssue({ code: "custom", path: [key], message: `${key} is a placeholder value. Generate a random secret` });
+    }
+  }
 });
 
 export type Env = z.infer<typeof schema>;
