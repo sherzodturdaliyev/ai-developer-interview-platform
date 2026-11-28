@@ -15,7 +15,7 @@ describe("env validation", () => {
     expect(env.DEEPSEEK_BASE_URL).toBe("https://api.deepseek.com");
     expect(env.GEMINI_API_KEY).toBeUndefined();
     expect(env.DEEPSEEK_API_KEY).toBeUndefined();
-    expect(env.GEMINI_MODEL).toBe("gemini-2.5-flash");
+    expect(env.GEMINI_MODEL).toBe("gemini-3.5-flash");
     expect(env.AI_INTERVIEW_PROVIDER).toBe("gemini");
     expect(env.AI_EVALUATION_PROVIDER).toBe("gemini");
   });

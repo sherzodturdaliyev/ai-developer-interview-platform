@@ -23,7 +23,7 @@ const schema = z.object({
   JWT_ACCESS_TTL: z.string().default("15m"),
   JWT_REFRESH_TTL: z.string().default("7d"),
   GEMINI_API_KEY: optionalString,
-  GEMINI_MODEL: z.string().default("gemini-2.5-flash"),
+  GEMINI_MODEL: z.string().default("gemini-3.5-flash"),
   // Only Gemini is used for questions. Evaluation defaults to Gemini too, so GEMINI_API_KEY is the only key needed.
   AI_INTERVIEW_PROVIDER: z.literal("gemini").default("gemini"),
   AI_EVALUATION_PROVIDER: z.enum(["gemini", "deepseek"]).default("gemini"),

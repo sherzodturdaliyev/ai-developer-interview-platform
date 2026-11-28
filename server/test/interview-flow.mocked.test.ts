@@ -130,7 +130,7 @@ describe("full interview workflow (mocked AI)", () => {
     // Evaluations record provider and model.
     const detail = await request.get(`/api/v1/interviews/${id}`).set(bearer(hr)).expect(200);
     const ev = detail.body.questions[0].answer.evaluations[0];
-    expect(ev).toMatchObject({ status: "COMPLETED", provider: "gemini", model: "gemini-2.5-flash", score: 8, maxScore: 10 });
+    expect(ev).toMatchObject({ status: "COMPLETED", provider: "gemini", model: "gemini-3.5-flash", score: 8, maxScore: 10 });
 
     // Reviews: HR and tech lead.
     const tech = await tok(request, "tech-a@x.com");
@@ -381,7 +381,7 @@ describe("evaluation provider selection", () => {
     expect(a.body.evaluationStatus).toBe("COMPLETED");
     expect(mock.calls.some((c) => c.provider === "deepseek")).toBe(false);
     const evCall = mock.calls.find((c) => c.kind === "evaluation")!;
-    expect(evCall.url).toContain("gemini-2.5-flash");
+    expect(evCall.url).toContain("gemini-3.5-flash");
   });
 
   it("still supports DeepSeek when explicitly configured", async () => {

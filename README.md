@@ -2,7 +2,7 @@
 
 SaaS platform for IT companies: adaptive technical interviews with AI-assisted evaluation and human review. AI scores are advisory only. The platform makes no automatic hiring decision. Candidate code is never executed.
 
-Status: backend, Uzbek UI and Render deployment config are implemented. AI features are verified with mocked HTTP only, no live Gemini run yet. See [TASKS.md](TASKS.md) for what is implemented and what is planned.
+Status: backend, Uzbek UI and Render deployment config are implemented. The service is deployed on Render (free plan) and the main flow was verified live with Gemini (`gemini-3.5-flash`) on 2026-11-28. See [TASKS.md](TASKS.md) for what is implemented and what is planned.
 
 ## Stack
 
@@ -42,7 +42,7 @@ npm run dev                 # API on PORT (default 3000)
 
 ## Environment
 
-See `.env.example`. Required: `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (at least 32 characters each). The server validates the environment at startup and prints every problem. The project uses free services only. The one AI key needed is `GEMINI_API_KEY` (model `gemini-2.5-flash`, set by `GEMINI_MODEL`). It is optional at startup. Without it, AI endpoints return a clear `AI_NOT_CONFIGURED` error and no AI output is invented. `AI_TIMEOUT_MS`, `AI_MAX_RETRIES`, `AI_RETRY_DELAY_MS` tune provider calls. DeepSeek is paid and not used. Its provider code stays as an option: set `AI_EVALUATION_PROVIDER=deepseek` and `DEEPSEEK_API_KEY` to use it. Both `AI_INTERVIEW_PROVIDER` and `AI_EVALUATION_PROVIDER` default to `gemini`. Never commit real secrets.
+See `.env.example`. Required: `DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET` (at least 32 characters each). The server validates the environment at startup and prints every problem. The project uses free services only. The one AI key needed is `GEMINI_API_KEY` (model `gemini-3.5-flash`, set by `GEMINI_MODEL`). It is optional at startup. Without it, AI endpoints return a clear `AI_NOT_CONFIGURED` error and no AI output is invented. `AI_TIMEOUT_MS`, `AI_MAX_RETRIES`, `AI_RETRY_DELAY_MS` tune provider calls. DeepSeek is paid and not used. Its provider code stays as an option: set `AI_EVALUATION_PROVIDER=deepseek` and `DEEPSEEK_API_KEY` to use it. Both `AI_INTERVIEW_PROVIDER` and `AI_EVALUATION_PROVIDER` default to `gemini`. Never commit real secrets.
 
 Also: `CORS_ORIGINS` (comma-separated allowlist, empty by default because the UI is served from the same origin) and `SEED_ON_START` (`true` runs the idempotent seed at start, default `false`).
 
@@ -50,7 +50,7 @@ Also: `CORS_ORIGINS` (comma-separated allowlist, empty by default because the UI
 
 `npm test` needs no installed database by default. It starts PGlite (PostgreSQL compiled to WebAssembly, served over a local socket on port 5435), applies `prisma/migrations` with `prisma migrate deploy` and runs the tests. This works as root. To use a real server instead, set `TEST_DATABASE_URL`, for example `postgresql://postgres:postgres@localhost:5433/interview_test?schema=public`. The database name must end in `_test`. It is dropped and recreated on every run.
 
-Tests named `*.mocked.test.ts` replace the Gemini HTTP calls (and the optional DeepSeek ones) with a mock (`server/test/ai-mock.ts`). `*.live.test.ts` call the real Gemini API and are skipped unless `GEMINI_API_KEY` is set. No live AI run has been performed so far.
+Tests named `*.mocked.test.ts` replace the Gemini HTTP calls (and the optional DeepSeek ones) with a mock (`server/test/ai-mock.ts`). `*.live.test.ts` call the real Gemini API and are skipped unless `GEMINI_API_KEY` is set. The two live Vitest tests in `server/test/ai-providers.live.test.ts` have not been run in the sandbox. A manual live run against the Render deployment is described under Deployment.
 
 ## API
 
@@ -89,7 +89,11 @@ Data and quota notes (Gemini free tier): candidate answers and code are sent to 
 
 Free tier notes: the web service sleeps after inactivity and the first request is slow. The free PostgreSQL database has a limited lifetime on Render, so check current limits before relying on it.
 
-Production smoke test (done locally with PGlite as the database, not on Render): `prisma migrate deploy`, seed on start, built server, `/api/v1/health` returned `ok`, candidate registration and demo login worked. The actual Render deployment has not been run from this repository.
+Production smoke test (local, PGlite): `prisma migrate deploy`, seed on start, built server, `/api/v1/health` returned `ok`, candidate registration and demo login worked.
+
+Live verification on Render (free plan, free PostgreSQL, `GEMINI_MODEL=gemini-3.5-flash`, 2026-11-28, manual API calls): `/api/v1/health` returned `{"status":"ok","db":"ok"}`; UI index 200; candidate registration 201; HR, Tech Lead and Candidate demo logins 200; HR GET analytics, vacancies, interview templates and audit logs 200; invalid token 401. Full flow: vacancy 201, template 201 (DATABASE and ALGORITHMS sections), assignment 201, start 200, Gemini generated Uzbek questions, answers 201 with `evaluationStatus` `REQUIRES_REVIEW`, complete 200, report `READY` with provider `gemini`, model `gemini-3.5-flash`, section scores and narrative. Candidate GET report returned 403. HR review 201 and Tech Lead review 201 moved the report to `REVIEWED`. PDF export 200 `application/pdf`.
+
+Model notes: Google returned 404 for `gemini-2.5-flash` ("no longer available to new users"), so the default changed to `gemini-3.5-flash`. With the old model the next-question call returned 502 `AI_UNAVAILABLE` with an Uzbek message and the report had null scores and no invented AI output, which confirms the failure path live. `gemini-3.8-flash` and `gemini-3.7-flash` returned 503 (high demand). `gemini-flash-latest` and `gemini-3.1-flash-lite` returned 200 with JSON mode. Not verified: the 360px layout in a real browser.
 
 ## Database
 
